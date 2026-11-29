@@ -11,6 +11,9 @@ public enum AccountState {
     /** Nothing approved yet and at least one domain awaits review. */
     PENDING_APPROVAL,
 
+    /** Nothing approved or pending; a reviewer asked for changes before approving. */
+    CHANGES_REQUESTED,
+
     /** Nothing approved or pending; an approved domain was withdrawn. */
     SUSPENDED,
 

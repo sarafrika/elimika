@@ -195,6 +195,14 @@ public class DomainApprovalServiceImpl implements DomainApprovalService {
     }
 
     @Override
+    public void decideOrganisationAdmins(UUID organisationUuid, DomainApprovalStatus status, String reason,
+                                         UUID reviewedBy) {
+        UUID adminDomain = domainUuid(UserDomain.admin);
+        organisationMappingRepository.findActiveByOrganisationAndDomain(organisationUuid, adminDomain)
+                .forEach(member -> decide(member.getUserUuid(), UserDomain.organisation_user, status, reason, reviewedBy));
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public List<AdminDomainApplicationDTO> queue(DomainApprovalStatus status, UserDomain domain, Boolean submitted) {
         Map<UUID, String> names = domainNames();
@@ -261,6 +269,9 @@ public class DomainApprovalServiceImpl implements DomainApprovalService {
         }
         if (has(applications, DomainApprovalStatus.PENDING)) {
             return AccountState.PENDING_APPROVAL;
+        }
+        if (has(applications, DomainApprovalStatus.CHANGES_REQUESTED)) {
+            return AccountState.CHANGES_REQUESTED;
         }
         if (has(applications, DomainApprovalStatus.SUSPENDED)) {
             return AccountState.SUSPENDED;

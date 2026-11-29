@@ -568,6 +568,10 @@ class OrganisationController {
                 null,
                 null,
                 upload.expiryDate(),
+                null,
+                null,
+                null,
+                null,
                 null
         );
 
@@ -576,14 +580,54 @@ class OrganisationController {
                 .body(ApiResponse.success(created, "Document uploaded successfully"));
     }
 
-    @Operation(summary = "List organisation validation documents")
+    @Operation(summary = "List organisation validation documents",
+            description = "Oldest first, each with its review status (PENDING, APPROVED, REJECTED, CHANGES_REQUESTED), "
+                    + "the reviewer's review_note and reviewed_at. Documents replaced by a re-upload (SUPERSEDED) are "
+                    + "left out unless include_superseded=true.")
     @PreAuthorize(MANAGE_ORGANISATION)
     @GetMapping("/{uuid}/documents")
     public ResponseEntity<ApiResponse<List<OrganisationDocumentDTO>>> getOrganisationDocuments(
             @Parameter(description = "UUID of the organisation", required = true)
-            @PathVariable UUID uuid) {
-        List<OrganisationDocumentDTO> documents = organisationDocumentService.getOrganisationDocuments(uuid);
+            @PathVariable UUID uuid,
+            @Parameter(description = "Include documents replaced by a re-upload")
+            @RequestParam(value = "include_superseded", defaultValue = "false") boolean includeSuperseded) {
+        List<OrganisationDocumentDTO> documents = organisationDocumentService.getOrganisationDocuments(uuid, includeSuperseded);
         return ResponseEntity.ok(ApiResponse.success(documents, "Organisation documents retrieved successfully"));
+    }
+
+    @Operation(summary = "Re-upload a document the reviewer asked to change",
+            description = "Only for a document with status CHANGES_REQUESTED, while the organisation is not yet "
+                    + "approved (409 otherwise). The new file keeps the document's type, starts PENDING and records "
+                    + "replaces_document_uuid; the flagged one becomes SUPERSEDED. Once no document needs changes, "
+                    + "resubmit with POST /api/v1/onboarding/organisation_user/submit.")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "Replacement uploaded")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Document not flagged for changes, or organisation already approved")
+    @PreAuthorize(MANAGE_ORGANISATION)
+    @PostMapping(value = "/{uuid}/documents/{documentUuid}/replace", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ApiResponse<OrganisationDocumentDTO>> replaceOrganisationDocument(
+            @Parameter(description = "UUID of the organisation", required = true)
+            @PathVariable UUID uuid,
+            @Parameter(description = "UUID of the document flagged for changes", required = true)
+            @PathVariable UUID documentUuid,
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "title", required = false) String title,
+            @RequestParam(value = "description", required = false) String description,
+            @RequestParam(value = "expiry_date", required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate expiryDate) {
+
+        // Checked before the file is stored, so a refused replacement leaves no orphan file.
+        UUID documentTypeUuid = organisationDocumentService.requireReplaceable(uuid, documentUuid);
+        ProfileDocumentUploadResult upload = profileDocumentUploadService.upload(
+                new CredentialsDocumentUploadRequest(ProfileDocumentOwner.ORGANISATION, uuid, file, documentTypeUuid,
+                        title, description, null, null, null, expiryDate));
+
+        OrganisationDocumentDTO replacement = new OrganisationDocumentDTO(null, upload.ownerUuid(),
+                upload.documentTypeUuid(), upload.originalFilename(), upload.storedFilename(), upload.filePath(),
+                upload.fileSizeBytes(), upload.mimeType(), upload.resolvedTitle(), upload.description(), null, null,
+                null, upload.expiryDate(), null, null, null, null, null);
+        OrganisationDocumentDTO created = organisationDocumentService.replaceOrganisationDocument(uuid, documentUuid, replacement);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success(created, "Document replaced successfully"));
     }
 
     @Operation(summary = "Remove an organisation validation document")

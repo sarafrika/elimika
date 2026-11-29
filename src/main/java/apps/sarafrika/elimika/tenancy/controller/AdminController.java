@@ -10,6 +10,8 @@ import apps.sarafrika.elimika.tenancy.dto.AdminUserActivityEventDTO;
 import apps.sarafrika.elimika.tenancy.dto.OrganisationUserCreateRequestDTO;
 import apps.sarafrika.elimika.tenancy.dto.DomainDTO;
 import apps.sarafrika.elimika.tenancy.dto.OrganisationDTO;
+import apps.sarafrika.elimika.tenancy.dto.OrganisationReviewRequestDTO;
+import apps.sarafrika.elimika.tenancy.dto.OrganisationReviewResultDTO;
 import apps.sarafrika.elimika.tenancy.dto.UserDTO;
 import apps.sarafrika.elimika.shared.security.DomainSecurityService;
 import apps.sarafrika.elimika.shared.utils.enums.DomainApprovalStatus;
@@ -17,6 +19,7 @@ import apps.sarafrika.elimika.tenancy.dto.AdminDomainApplicationDTO;
 import apps.sarafrika.elimika.tenancy.dto.DomainApplicationDTO;
 import apps.sarafrika.elimika.tenancy.services.AdminService;
 import apps.sarafrika.elimika.tenancy.services.DomainApprovalService;
+import apps.sarafrika.elimika.tenancy.services.OrganisationReviewService;
 import apps.sarafrika.elimika.tenancy.services.OrganisationService;
 import apps.sarafrika.elimika.instructor.spi.InstructorDTO;
 import apps.sarafrika.elimika.instructor.spi.InstructorManagementService;
@@ -71,6 +74,7 @@ public class AdminController {
 
     private final AdminService adminService;
     private final OrganisationService organisationService;
+    private final OrganisationReviewService organisationReviewService;
     private final InstructorManagementService instructorManagementService;
     private final DomainApprovalService domainApprovalService;
     private final DomainSecurityService domainSecurityService;
@@ -509,6 +513,33 @@ public class AdminController {
         }
 
         return ResponseEntity.ok(ApiResponse.success(organisationDTO, message));
+    }
+
+    @Operation(
+            summary = "Review an organisation application and its documents",
+            operationId = "reviewOrganisation",
+            description = "Records a decision per document (approve, reject or request_changes, with a note) and the "
+                    + "overall decision in one call. approve: refused (409) while any document needs changes; pending "
+                    + "documents are approved, the organisation is verified and its admins approved. reject: the "
+                    + "admins' organisation_user application becomes REJECTED with the reason. request_changes: needs "
+                    + "at least one document marked request_changes; the application becomes CHANGES_REQUESTED, and "
+                    + "the organisation replaces the flagged documents (POST /api/v1/organisations/{uuid}/documents/"
+                    + "{documentUuid}/replace) and resubmits (POST /api/v1/onboarding/organisation_user/submit). "
+                    + "reject and request_changes need a reason and are refused (409) for an approved organisation; "
+                    + "use moderate?action=revoke for that."
+    )
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Review recorded")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Missing reason or note, unknown document, or no document marked for changes")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Not a platform admin, or reviewing an organisation you belong to")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Organisation not found")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Approving while documents need changes, or rejecting an approved organisation")
+    @PostMapping("/organisations/{uuid}/review")
+    public ResponseEntity<ApiResponse<OrganisationReviewResultDTO>> reviewOrganisation(
+            @Parameter(description = "UUID of the organisation to review", required = true)
+            @PathVariable UUID uuid,
+            @Valid @RequestBody OrganisationReviewRequestDTO request) {
+        OrganisationReviewResultDTO result = organisationReviewService.review(uuid, request);
+        return ResponseEntity.ok(ApiResponse.success(result, "Organisation review recorded"));
     }
 
     @Operation(

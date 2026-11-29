@@ -224,6 +224,20 @@ class DomainApprovalServiceImplTest {
     }
 
     @Test
+    void changesRequestedIsItsOwnAccountStateAndResubmittingReopensIt() {
+        UserDomainMapping sentBack = UserDomainMapping.of(userUuid, STUDENT_DOMAIN, DomainApprovalStatus.CHANGES_REQUESTED);
+        sentBack.setReviewReason("Re-upload the certificate");
+        when(mappingRepository.findByUserUuid(userUuid)).thenReturn(List.of(sentBack));
+        assertThat(service.accountStatus(userUuid).accountState()).isEqualTo(AccountState.CHANGES_REQUESTED);
+
+        when(mappingRepository.findByUserUuidAndUserDomainUuid(userUuid, STUDENT_DOMAIN)).thenReturn(List.of(sentBack));
+        DomainApplicationDTO resubmitted = service.recordSubmission(userUuid, UserDomain.student);
+        assertThat(resubmitted.status()).isEqualTo(DomainApprovalStatus.PENDING);
+        assertThat(resubmitted.submittedAt()).isNotNull();
+        assertThat(resubmitted.reviewReason()).isNull();
+    }
+
+    @Test
     void recordSubmissionOnlyStampsADomainWithoutReview() {
         UserDomainMapping approved = UserDomainMapping.of(userUuid, ADMIN_DOMAIN, DomainApprovalStatus.APPROVED);
         when(mappingRepository.findByUserUuidAndUserDomainUuid(userUuid, ADMIN_DOMAIN)).thenReturn(List.of(approved));

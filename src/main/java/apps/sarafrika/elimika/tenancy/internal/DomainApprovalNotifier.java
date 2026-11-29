@@ -88,18 +88,22 @@ public class DomainApprovalNotifier {
 
     public void decided(UUID userUuid, String domain, DomainApprovalStatus status, String reason) {
         if (status != DomainApprovalStatus.APPROVED && status != DomainApprovalStatus.REJECTED
-                && status != DomainApprovalStatus.SUSPENDED) {
+                && status != DomainApprovalStatus.SUSPENDED && status != DomainApprovalStatus.CHANGES_REQUESTED) {
             return;
         }
         boolean approved = status == DomainApprovalStatus.APPROVED;
+        boolean changesRequested = status == DomainApprovalStatus.CHANGES_REQUESTED;
         String type = approved ? GRANTED : DECLINED;
         try {
             String body = approved
                     ? "Your " + label(domain) + " account is approved. You can now open your dashboard."
+                    : changesRequested
+                    ? "Changes are needed before your " + label(domain) + " account can be approved."
+                            + (reason == null ? "" : " " + reason)
                     : "Your " + label(domain) + " account was not approved." + (reason == null ? "" : " " + reason);
             eventPublisher.publishEvent(NotificationRequestedEvent.inApp(
                     userUuid, type, "POPUP",
-                    approved ? "Account approved" : "Account not approved",
+                    approved ? "Account approved" : changesRequested ? "Changes requested" : "Account not approved",
                     body, SIGN_IN_URL,
                     Map.of("domain", domain, "status", status.getValue()),
                     "domain-approval-decision:" + userUuid + ":" + domain + ":" + status.getValue()));

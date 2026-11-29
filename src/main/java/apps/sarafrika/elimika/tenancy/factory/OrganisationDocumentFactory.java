@@ -9,6 +9,10 @@ public class OrganisationDocumentFactory {
     }
 
     public static OrganisationDocumentDTO toDTO(OrganisationDocument entity) {
+        return toDTO(entity, null);
+    }
+
+    public static OrganisationDocumentDTO toDTO(OrganisationDocument entity, String documentTypeName) {
         if (entity == null) {
             return null;
         }
@@ -28,7 +32,11 @@ public class OrganisationDocumentFactory {
                 entity.getIsVerified(),
                 entity.getStatus(),
                 entity.getExpiryDate(),
-                entity.getCreatedDate()
+                entity.getCreatedDate(),
+                entity.getVerificationNotes(),
+                entity.getVerifiedAt(),
+                entity.getReplacesDocumentUuid(),
+                documentTypeName
         );
     }
 

@@ -125,7 +125,9 @@ public class UserLookupServiceImpl implements UserLookupService {
     @Override
     public boolean hasPendingDomainApproval(UUID userUuid) {
         return userUuid != null
-                && userDomainMappingRepository.existsByUserUuidAndStatus(userUuid, DomainApprovalStatus.PENDING);
+                // Changes requested is still awaiting approval: the applicant fixes and resubmits.
+                && userDomainMappingRepository.existsByUserUuidAndStatusIn(userUuid,
+                        java.util.EnumSet.of(DomainApprovalStatus.PENDING, DomainApprovalStatus.CHANGES_REQUESTED));
     }
 
     private boolean matchesDomain(String domainName, UserDomain domain) {

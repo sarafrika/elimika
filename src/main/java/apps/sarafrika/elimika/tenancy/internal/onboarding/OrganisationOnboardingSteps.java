@@ -27,6 +27,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** Organisation steps: an organisation the user administers, with its details and required documents. */
 @Component
@@ -49,9 +50,11 @@ public class OrganisationOnboardingSteps implements OnboardingStepProvider {
     @Override
     public List<OnboardingStep> steps(OnboardingSubject subject) {
         List<Organisation> organisations = administered(subject.userUuid());
-        List<DocumentType> required = documentTypeRepository.findByAppliesToIgnoreCase(APPLIES_TO, Sort.by("name")).stream()
+        List<DocumentType> types = documentTypeRepository.findByAppliesToIgnoreCase(APPLIES_TO, Sort.by("name"));
+        List<DocumentType> required = types.stream()
                 .filter(type -> Boolean.TRUE.equals(type.getIsRequired()))
                 .toList();
+        Map<UUID, String> typeNames = types.stream().collect(Collectors.toMap(DocumentType::getUuid, DocumentType::getName));
 
         List<String> detailsMissing = List.of("organisation");
         List<String> documentsMissing = required.stream().map(DocumentType::getName).toList();
@@ -59,13 +62,23 @@ public class OrganisationOnboardingSteps implements OnboardingStepProvider {
         // The best-prepared organisation counts: one the user administers is enough.
         for (Organisation organisation : organisations) {
             List<String> missingDetails = missingDetails(organisation);
-            List<OrganisationDocument> documents = documentRepository.findByOrganisationUuid(organisation.getUuid()).stream()
-                    .filter(document -> document.getStatus() != DocumentStatus.REJECTED)
+            List<OrganisationDocument> all = documentRepository.findByOrganisationUuid(organisation.getUuid());
+            List<OrganisationDocument> documents = all.stream()
+                    // A document flagged for changes or replaced no longer counts; its re-upload does.
+                    .filter(document -> document.getStatus() != DocumentStatus.REJECTED
+                            && document.getStatus() != DocumentStatus.CHANGES_REQUESTED
+                            && document.getStatus() != DocumentStatus.SUPERSEDED)
                     .toList();
             Set<UUID> typesHeld = documents.stream().map(OrganisationDocument::getDocumentTypeUuid).collect(Collectors.toSet());
-            List<String> missingDocuments = required.stream()
-                    .filter(type -> !typesHeld.contains(type.getUuid()))
-                    .map(DocumentType::getName)
+            // Anything a reviewer flagged must be replaced before resubmitting, required type or not.
+            List<String> missingDocuments = Stream.concat(
+                            required.stream()
+                                    .filter(type -> !typesHeld.contains(type.getUuid()))
+                                    .map(DocumentType::getName),
+                            all.stream()
+                                    .filter(document -> document.getStatus() == DocumentStatus.CHANGES_REQUESTED)
+                                    .map(document -> typeNames.getOrDefault(document.getDocumentTypeUuid(), "DOCUMENT")))
+                    .distinct()
                     .toList();
             if (missingDetails.size() + missingDocuments.size() < detailsMissing.size() + documentsMissing.size()
                     || detailsMissing.contains("organisation")) {

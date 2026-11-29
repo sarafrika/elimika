@@ -12,7 +12,11 @@ public enum DocumentStatus {
     PENDING("Pending Review"),
     APPROVED("Approved"),
     REJECTED("Rejected"),
-    EXPIRED("Expired");
+    EXPIRED("Expired"),
+    /** Flagged by a reviewer for the owner to replace. */
+    CHANGES_REQUESTED("Changes Requested"),
+    /** Replaced by a newer upload; kept for history. */
+    SUPERSEDED("Superseded");
 
     private final String displayName;
 
