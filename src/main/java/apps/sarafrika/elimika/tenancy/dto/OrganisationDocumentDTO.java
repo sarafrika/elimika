@@ -72,6 +72,33 @@ public record OrganisationDocumentDTO(
 
         @Schema(description = "When the record was created", accessMode = Schema.AccessMode.READ_ONLY)
         @JsonProperty("created_date")
-        LocalDateTime createdDate
+        LocalDateTime createdDate,
+
+        @Schema(description = "The reviewer's note on this document, e.g. why changes are requested",
+                accessMode = Schema.AccessMode.READ_ONLY, nullable = true)
+        @JsonProperty("review_note")
+        String reviewNote,
+
+        @Schema(description = "When a reviewer last decided on this document", accessMode = Schema.AccessMode.READ_ONLY,
+                nullable = true)
+        @JsonProperty("reviewed_at")
+        LocalDateTime reviewedAt,
+
+        @Schema(description = "For a re-upload, the flagged document it replaces", accessMode = Schema.AccessMode.READ_ONLY,
+                nullable = true)
+        @JsonProperty("replaces_document_uuid")
+        UUID replacesDocumentUuid,
+
+        @Schema(description = "Name of the document type, e.g. CERTIFICATE_OF_REGISTRATION",
+                accessMode = Schema.AccessMode.READ_ONLY, nullable = true)
+        @JsonProperty("document_type_name")
+        String documentTypeName,
+
+        @Schema(description = "Opens the file inline (PDF or image in the browser) for the organisation's managers "
+                + "and platform admins: GET /api/v1/organisations/{uuid}/documents/{documentUuid}/view",
+                accessMode = Schema.AccessMode.READ_ONLY,
+                example = "/api/v1/organisations/550e8400-e29b-41d4-a716-446655440001/documents/9b2f…/view")
+        @JsonProperty("view_url")
+        String viewUrl
 ) {
 }

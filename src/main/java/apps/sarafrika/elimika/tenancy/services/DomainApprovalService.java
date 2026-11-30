@@ -32,6 +32,12 @@ public interface DomainApprovalService {
     /** Approves the organisation_user domain of every admin of an approved organisation. */
     void approveOrganisationAdmins(UUID organisationUuid, UUID reviewedBy);
 
+    /**
+     * Records a reject or request-changes decision, with its reason, on the {@code organisation_user} application
+     * of every active admin of the organisation, and notifies them.
+     */
+    void decideOrganisationAdmins(UUID organisationUuid, DomainApprovalStatus status, String reason, UUID reviewedBy);
+
     /** The admin approval queue, oldest first; {@code submitted} narrows to submitted (true) or unsubmitted (false). */
     List<AdminDomainApplicationDTO> queue(DomainApprovalStatus status, UserDomain domain, Boolean submitted);
 

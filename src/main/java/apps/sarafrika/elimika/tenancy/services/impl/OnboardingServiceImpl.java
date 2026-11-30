@@ -138,6 +138,7 @@ public class OnboardingServiceImpl implements OnboardingService, OnboardingSubmi
             case APPROVED -> OnboardingStatus.APPROVED;
             case REJECTED -> OnboardingStatus.REJECTED;
             case SUSPENDED -> OnboardingStatus.SUSPENDED;
+            case CHANGES_REQUESTED -> OnboardingStatus.CHANGES_REQUESTED;
             case PENDING -> {
                 if (application.get().submittedAt() != null) {
                     yield OnboardingStatus.SUBMITTED;

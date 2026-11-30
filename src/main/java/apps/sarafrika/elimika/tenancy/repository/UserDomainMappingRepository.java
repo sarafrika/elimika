@@ -22,6 +22,8 @@ public interface UserDomainMappingRepository extends JpaRepository<UserDomainMap
 
     boolean existsByUserUuidAndStatus(UUID userUuid, DomainApprovalStatus status);
 
+    boolean existsByUserUuidAndStatusIn(UUID userUuid, java.util.Collection<DomainApprovalStatus> statuses);
+
     List<UserDomainMapping> findByUserDomainUuid(UUID domainUuid);
 
     List<UserDomainMapping> findByUserUuidAndUserDomainUuid(UUID userUuid, UUID domainUuid);

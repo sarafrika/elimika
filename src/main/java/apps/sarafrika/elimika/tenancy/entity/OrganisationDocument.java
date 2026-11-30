@@ -83,4 +83,8 @@ public class OrganisationDocument extends BaseEntity {
     @Column(name = "expiry_date")
     @Filterable
     private LocalDate expiryDate;
+
+    /** Set on a re-upload: the flagged document this one replaces. */
+    @Column(name = "replaces_document_uuid")
+    private UUID replacesDocumentUuid;
 }

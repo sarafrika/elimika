@@ -12,7 +12,8 @@ public enum OnboardingStatus {
     SUBMITTED,
     APPROVED,
     REJECTED,
-    SUSPENDED;
+    SUSPENDED,
+    CHANGES_REQUESTED;
 
     @JsonValue
     public String getValue() {

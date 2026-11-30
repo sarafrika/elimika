@@ -9,6 +9,18 @@ public class OrganisationDocumentFactory {
     }
 
     public static OrganisationDocumentDTO toDTO(OrganisationDocument entity) {
+        return toDTO(entity, null);
+    }
+
+    /** The authorised viewing endpoint, not the raw storage path. */
+    public static String viewUrl(OrganisationDocument entity) {
+        if (entity.getOrganisationUuid() == null || entity.getUuid() == null) {
+            return null;
+        }
+        return "/api/v1/organisations/" + entity.getOrganisationUuid() + "/documents/" + entity.getUuid() + "/view";
+    }
+
+    public static OrganisationDocumentDTO toDTO(OrganisationDocument entity, String documentTypeName) {
         if (entity == null) {
             return null;
         }
@@ -28,7 +40,12 @@ public class OrganisationDocumentFactory {
                 entity.getIsVerified(),
                 entity.getStatus(),
                 entity.getExpiryDate(),
-                entity.getCreatedDate()
+                entity.getCreatedDate(),
+                entity.getVerificationNotes(),
+                entity.getVerifiedAt(),
+                entity.getReplacesDocumentUuid(),
+                documentTypeName,
+                viewUrl(entity)
         );
     }
 

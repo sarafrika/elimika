@@ -18,7 +18,10 @@ public enum DomainApprovalStatus {
     REJECTED("REJECTED"),
 
     /** Approved once, then withdrawn by a platform admin. */
-    SUSPENDED("SUSPENDED");
+    SUSPENDED("SUSPENDED"),
+
+    /** Sent back by a platform admin for changes; resubmitting returns it to {@link #PENDING}. */
+    CHANGES_REQUESTED("CHANGES_REQUESTED");
 
     private final String value;
 
