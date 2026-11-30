@@ -1,3 +1,10 @@
+# [2.201.0](https://github.com/sarafrika/elimika/compare/v2.200.2...v2.201.0) (2026-11-30)
+
+
+### Features
+
+* **tenancy:** let admins approve, reject or request changes on organisation documents ([#275](https://github.com/sarafrika/elimika/issues/275)) ([859f6b9](https://github.com/sarafrika/elimika/commit/859f6b93bf147e3ad6faa5e6757f44e0e97d228e))
+
 ## [2.200.2](https://github.com/sarafrika/elimika/compare/v2.200.1...v2.200.2) (2026-11-27)
 
 
