@@ -1,6 +1,7 @@
 package apps.sarafrika.elimika.tenancy.controller;
 
 import apps.sarafrika.elimika.shared.exceptions.ResourceNotFoundException;
+import apps.sarafrika.elimika.shared.storage.service.MediaServeService;
 import apps.sarafrika.elimika.shared.storage.service.ProfileDocumentUploadService;
 import apps.sarafrika.elimika.shared.tracking.service.RequestAuditService;
 import apps.sarafrika.elimika.tenancy.dto.OrganisationDTO;
@@ -213,6 +214,11 @@ class OrganisationControllerTest {
         @Bean
         ProfileDocumentUploadService profileDocumentUploadService() {
             return Mockito.mock(ProfileDocumentUploadService.class);
+        }
+
+        @Bean
+        MediaServeService mediaServeService() {
+            return Mockito.mock(MediaServeService.class);
         }
     }
 }

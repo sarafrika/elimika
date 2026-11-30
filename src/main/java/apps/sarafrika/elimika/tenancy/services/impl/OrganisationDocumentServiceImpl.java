@@ -70,6 +70,16 @@ public class OrganisationDocumentServiceImpl implements OrganisationDocumentServ
 
     @Override
     @Transactional(readOnly = true)
+    public String requireDocumentFile(UUID organisationUuid, UUID documentUuid) {
+        return organisationDocumentRepository.findByUuid(documentUuid)
+                .filter(document -> organisationUuid.equals(document.getOrganisationUuid()))
+                .map(OrganisationDocument::getFilePath)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Organisation document with ID " + documentUuid + " not found for organisation " + organisationUuid));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public UUID requireReplaceable(UUID organisationUuid, UUID documentUuid) {
         return requireReplaceableDocument(organisationUuid, documentUuid).getDocumentTypeUuid();
     }

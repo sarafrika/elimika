@@ -20,6 +20,9 @@ public interface OrganisationDocumentService {
      */
     UUID requireReplaceable(UUID organisationUuid, UUID documentUuid);
 
+    /** The storage key of one of the organisation's documents, whatever its status; 404 when not its document. */
+    String requireDocumentFile(UUID organisationUuid, UUID documentUuid);
+
     /** Stores {@code replacement} as a new pending document and marks the flagged one SUPERSEDED. */
     OrganisationDocumentDTO replaceOrganisationDocument(UUID organisationUuid, UUID documentUuid,
                                                         OrganisationDocumentDTO replacement);

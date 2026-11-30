@@ -3,6 +3,7 @@ package apps.sarafrika.elimika.tenancy.controller;
 import apps.sarafrika.elimika.shared.dto.ApiResponse;
 import apps.sarafrika.elimika.shared.dto.PagedDTO;
 import apps.sarafrika.elimika.shared.storage.service.CredentialsDocumentUploadRequest;
+import apps.sarafrika.elimika.shared.storage.service.MediaServeService;
 import apps.sarafrika.elimika.shared.storage.service.ProfileDocumentUploadResult;
 import apps.sarafrika.elimika.shared.storage.service.ProfileDocumentUploadService;
 import apps.sarafrika.elimika.shared.storage.service.ProfileDocumentUploadService.ProfileDocumentOwner;
@@ -23,6 +24,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.Resource;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
@@ -69,6 +71,7 @@ class OrganisationController {
     private final TrainingBranchService trainingBranchService;
     private final OrganisationDocumentService organisationDocumentService;
     private final ProfileDocumentUploadService profileDocumentUploadService;
+    private final MediaServeService mediaServeService;
 
     // ================================
     // CORE ORGANISATION MANAGEMENT
@@ -572,6 +575,7 @@ class OrganisationController {
                 null,
                 null,
                 null,
+                null,
                 null
         );
 
@@ -593,6 +597,22 @@ class OrganisationController {
             @RequestParam(value = "include_superseded", defaultValue = "false") boolean includeSuperseded) {
         List<OrganisationDocumentDTO> documents = organisationDocumentService.getOrganisationDocuments(uuid, includeSuperseded);
         return ResponseEntity.ok(ApiResponse.success(documents, "Organisation documents retrieved successfully"));
+    }
+
+    @Operation(summary = "View an organisation validation document",
+            description = "Streams the file inline so a browser shows a PDF or image instead of downloading it. "
+                    + "For the organisation's managers and platform admins; works for any status, including "
+                    + "SUPERSEDED. Each listed document carries this as view_url.")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "The file")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Document or its file not found")
+    @PreAuthorize(MANAGE_ORGANISATION)
+    @GetMapping("/{uuid}/documents/{documentUuid}/view")
+    public ResponseEntity<Resource> viewOrganisationDocument(
+            @Parameter(description = "UUID of the organisation", required = true)
+            @PathVariable UUID uuid,
+            @Parameter(description = "UUID of the document", required = true)
+            @PathVariable UUID documentUuid) {
+        return mediaServeService.serve(organisationDocumentService.requireDocumentFile(uuid, documentUuid));
     }
 
     @Operation(summary = "Re-upload a document the reviewer asked to change",
@@ -624,7 +644,7 @@ class OrganisationController {
         OrganisationDocumentDTO replacement = new OrganisationDocumentDTO(null, upload.ownerUuid(),
                 upload.documentTypeUuid(), upload.originalFilename(), upload.storedFilename(), upload.filePath(),
                 upload.fileSizeBytes(), upload.mimeType(), upload.resolvedTitle(), upload.description(), null, null,
-                null, upload.expiryDate(), null, null, null, null, null);
+                null, upload.expiryDate(), null, null, null, null, null, null);
         OrganisationDocumentDTO created = organisationDocumentService.replaceOrganisationDocument(uuid, documentUuid, replacement);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success(created, "Document replaced successfully"));

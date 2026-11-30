@@ -211,6 +211,34 @@ class OrganisationReviewIntegrationTest {
     }
 
     @Test
+    @DisplayName("each listed document opens inline through its view_url, for the organisation and reviewers only")
+    void documentsCanBeViewed() throws Exception {
+        review("""
+                {"decision":"request_changes","reason":"Re-upload please.",
+                 "documents":[{"document_uuid":"%s","decision":"request_changes","note":"Blurry."}]}""".formatted(certificate))
+                .andExpect(status().isOk());
+        String body = replace(certificate).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String viewUrl = com.jayway.jsonpath.JsonPath.read(body, "$.data.view_url");
+        assertThat(viewUrl).endsWith("/view").contains(organisationUuid.toString());
+
+        mockMvc.perform(get("/api/v1/organisations/" + organisationUuid + "/documents").with(as(REVIEWER)))
+                .andExpect(jsonPath("$.data[*].view_url").value(hasItem(viewUrl)));
+        for (String viewer : new String[]{ORG_ADMIN, REVIEWER}) {
+            mockMvc.perform(get(viewUrl).with(as(viewer)))
+                    .andExpect(status().isOk())
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                            .string("Content-Disposition", org.hamcrest.Matchers.startsWith("inline")))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                            .bytes("%PDF-1.4 replacement".getBytes()));
+        }
+
+        user("100000003", "keycloak-outsider");
+        mockMvc.perform(get(viewUrl).with(as("keycloak-outsider"))).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/organisations/" + organisationUuid + "/documents/" + UUID.randomUUID() + "/view")
+                .with(as(REVIEWER))).andExpect(status().isNotFound());
+    }
+
+    @Test
     @DisplayName("only a platform admin may review")
     void onlyPlatformAdminsMayReview() throws Exception {
         mockMvc.perform(post("/api/v1/admin/organisations/" + organisationUuid + "/review").with(as(ORG_ADMIN))

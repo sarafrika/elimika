@@ -92,6 +92,13 @@ public record OrganisationDocumentDTO(
         @Schema(description = "Name of the document type, e.g. CERTIFICATE_OF_REGISTRATION",
                 accessMode = Schema.AccessMode.READ_ONLY, nullable = true)
         @JsonProperty("document_type_name")
-        String documentTypeName
+        String documentTypeName,
+
+        @Schema(description = "Opens the file inline (PDF or image in the browser) for the organisation's managers "
+                + "and platform admins: GET /api/v1/organisations/{uuid}/documents/{documentUuid}/view",
+                accessMode = Schema.AccessMode.READ_ONLY,
+                example = "/api/v1/organisations/550e8400-e29b-41d4-a716-446655440001/documents/9b2f…/view")
+        @JsonProperty("view_url")
+        String viewUrl
 ) {
 }
