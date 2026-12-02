@@ -1,10 +1,12 @@
 package apps.sarafrika.elimika.tenancy.repository;
 
 import apps.sarafrika.elimika.tenancy.entity.User;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -17,6 +19,11 @@ import java.util.UUID;
 
 public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificationExecutor<User> {
     Optional<User> findByUuid(UUID uuid);
+
+    /** {@link #findByUuid} holding a row lock until the transaction ends. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT u FROM User u WHERE u.uuid = :uuid")
+    Optional<User> findByUuidForUpdate(@Param("uuid") UUID uuid);
 
     /** Exact user-number match; {@code users.user_no} is unique. */
     Optional<User> findByUserNo(String userNo);

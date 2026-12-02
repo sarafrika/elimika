@@ -158,9 +158,20 @@ public class KeycloakUserServiceImpl implements KeycloakUserService {
 
     @Override
     public String registerVerifiedUserWithPassword(KeycloakRegistration registration, String password, String realm) {
+        return registerWithPassword(registration, password, true, List.of(), realm);
+    }
+
+    @Override
+    public String registerUserWithPasswordPendingEmailVerification(KeycloakRegistration registration, String password,
+                                                                   String realm) {
+        return registerWithPassword(registration, password, false, List.of("VERIFY_EMAIL"), realm);
+    }
+
+    private String registerWithPassword(KeycloakRegistration registration, String password, boolean emailVerified,
+                                        List<String> requiredActions, String realm) {
         UserRepresentation user = registrationRepresentation(registration);
-        user.setEmailVerified(true);
-        user.setRequiredActions(List.of());
+        user.setEmailVerified(emailVerified);
+        user.setRequiredActions(requiredActions);
         CredentialRepresentation credential = new CredentialRepresentation();
         credential.setType(CredentialRepresentation.PASSWORD);
         credential.setValue(password);

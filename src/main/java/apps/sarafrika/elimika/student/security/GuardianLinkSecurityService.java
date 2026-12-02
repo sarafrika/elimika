@@ -5,11 +5,13 @@ import apps.sarafrika.elimika.shared.security.DomainSecurityService;
 import apps.sarafrika.elimika.shared.utils.enums.UserDomain;
 import apps.sarafrika.elimika.student.repository.StudentGuardianLinkRepository;
 import apps.sarafrika.elimika.student.util.enums.GuardianLinkStatus;
+import apps.sarafrika.elimika.student.util.enums.GuardianRelationshipType;
 import apps.sarafrika.elimika.student.util.enums.GuardianShareScope;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.util.EnumSet;
 import java.util.List;
 import java.util.UUID;
 
@@ -19,6 +21,8 @@ import java.util.UUID;
 public class GuardianLinkSecurityService {
 
     private static final List<GuardianShareScope> ACADEMIC_SCOPES = List.of(GuardianShareScope.FULL, GuardianShareScope.ACADEMICS);
+    private static final EnumSet<GuardianRelationshipType> CHILD_RELATIONSHIPS =
+            EnumSet.of(GuardianRelationshipType.PARENT, GuardianRelationshipType.GUARDIAN);
 
     private final DomainSecurityService domainSecurityService;
     private final StudentGuardianLinkRepository guardianLinkRepository;
@@ -56,5 +60,15 @@ public class GuardianLinkSecurityService {
                 .map(studentUuid -> guardianLinkRepository.existsByStudentUuidAndGuardianUserUuidAndStatusAndShareScopeIn(
                         studentUuid, guardianUserUuid, GuardianLinkStatus.ACTIVE, ACADEMIC_SCOPES))
                 .orElse(false);
+    }
+
+    /** Setting up a child's sign-in takes an active, full-access parent or guardian link; a sponsor never may. */
+    public boolean canManageChildSignIn(UUID studentUuid) {
+        UUID guardianUserUuid = domainSecurityService.getCurrentUserUuid();
+        if (guardianUserUuid == null || studentUuid == null || !domainSecurityService.hasAnyDomain(UserDomain.parent)) {
+            return false;
+        }
+        return guardianLinkRepository.existsByStudentUuidAndGuardianUserUuidAndStatusAndShareScopeAndRelationshipTypeIn(
+                studentUuid, guardianUserUuid, GuardianLinkStatus.ACTIVE, GuardianShareScope.FULL, CHILD_RELATIONSHIPS);
     }
 }

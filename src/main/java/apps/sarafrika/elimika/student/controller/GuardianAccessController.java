@@ -2,6 +2,8 @@ package apps.sarafrika.elimika.student.controller;
 
 import apps.sarafrika.elimika.shared.dto.ApiResponse;
 import apps.sarafrika.elimika.shared.security.DomainSecurityService;
+import apps.sarafrika.elimika.student.dto.ChildSignInDTO;
+import apps.sarafrika.elimika.student.dto.ChildSignInRequestDTO;
 import apps.sarafrika.elimika.student.dto.GuardianChildRequestDTO;
 import apps.sarafrika.elimika.student.dto.GuardianStudentDashboardDTO;
 import apps.sarafrika.elimika.student.dto.GuardianStudentLinkDTO;
@@ -105,6 +107,54 @@ public class GuardianAccessController {
         GuardianStudentLinkDTO link = guardianChildService.addChild(requireCurrentUser(), request);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success(link, "Child added to your account"));
+    }
+
+    /**
+     * The parent sets up an email they created for the child and a password. The child signs in with them on their
+     * own once they confirm the email. Only a parent or guardian with full access may do it.
+     */
+    @PostMapping("/me/students/{studentUuid}/sign-in")
+    @PreAuthorize("@guardianLinkSecurityService.canManageChildSignIn(#studentUuid)")
+    @Operation(
+            summary = "Set up sign-in for my child",
+            description = "Gives a child who has no login a Sarafrika ID: the email the parent created for the child "
+                    + "and a password the parent chooses. A confirmation link is emailed to the child's address, and "
+                    + "the child can sign in only after following it; until then the status is "
+                    + "PENDING_EMAIL_CONFIRMATION. Calling again before confirmation replaces the email and password "
+                    + "and sends a new link. Requires an active PARENT or GUARDIAN link with FULL access to the "
+                    + "child. 400 for a password the password policy rejects; 409 when the child can already sign "
+                    + "in, has a Sarafrika ID of their own, or the email belongs to another account.",
+            responses = {
+                    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "Sign-in set up; awaiting email confirmation",
+                            content = @Content(schema = @Schema(implementation = ChildSignInDTO.class))),
+                    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Invalid email or password"),
+                    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Caller is not this child's parent or guardian with full access"),
+                    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "The child can already sign in, or the email is in use")
+            }
+    )
+    public ResponseEntity<ApiResponse<ChildSignInDTO>> setUpChildSignIn(
+            @PathVariable UUID studentUuid, @Valid @RequestBody ChildSignInRequestDTO request) {
+        ChildSignInDTO signIn = guardianChildService.setUpChildSignIn(requireCurrentUser(), studentUuid, request);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success(signIn, "We emailed a confirmation link to your child's address"));
+    }
+
+    @PostMapping("/me/students/{studentUuid}/sign-in/resend-confirmation")
+    @PreAuthorize("@guardianLinkSecurityService.canManageChildSignIn(#studentUuid)")
+    @Operation(
+            summary = "Resend my child's email confirmation link",
+            description = "Emails the confirmation link to the child's address again. Same access rule as setting up "
+                    + "sign-in. 409 unless the child's email is awaiting confirmation.",
+            responses = {
+                    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Link sent again",
+                            content = @Content(schema = @Schema(implementation = ChildSignInDTO.class))),
+                    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Caller is not this child's parent or guardian with full access"),
+                    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Nothing awaits confirmation")
+            }
+    )
+    public ResponseEntity<ApiResponse<ChildSignInDTO>> resendChildEmailConfirmation(@PathVariable UUID studentUuid) {
+        ChildSignInDTO signIn = guardianChildService.resendChildEmailConfirmation(studentUuid);
+        return ResponseEntity.ok(ApiResponse.success(signIn, "We emailed the confirmation link again"));
     }
 
     @GetMapping("/me/students")

@@ -1,5 +1,7 @@
 package apps.sarafrika.elimika.student.service;
 
+import apps.sarafrika.elimika.student.dto.ChildSignInDTO;
+import apps.sarafrika.elimika.student.dto.ChildSignInRequestDTO;
 import apps.sarafrika.elimika.student.dto.GuardianChildRequestDTO;
 import apps.sarafrika.elimika.student.dto.GuardianStudentLinkDTO;
 
@@ -13,4 +15,15 @@ public interface GuardianChildService {
      * scope, primary), which grants the guardian the {@code parent} domain. All or nothing.
      */
     GuardianStudentLinkDTO addChild(UUID guardianUserUuid, GuardianChildRequestDTO request);
+
+    /**
+     * Sets up sign-in for a child with the email and password their guardian chose, replacing an unconfirmed one.
+     * The child can sign in once they confirm the email. The caller has already been checked for an active,
+     * full-access parent or guardian link to the child.
+     */
+    ChildSignInDTO setUpChildSignIn(UUID guardianUserUuid, UUID studentUuid, ChildSignInRequestDTO request);
+
+    /** Emails the child's confirmation link again. */
+    ChildSignInDTO resendChildEmailConfirmation(UUID studentUuid);
+
 }

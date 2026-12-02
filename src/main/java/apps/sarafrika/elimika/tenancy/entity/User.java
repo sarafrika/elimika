@@ -9,6 +9,7 @@ import jakarta.persistence.*;
 import lombok.*;
 
 import java.time.LocalDate;
+import java.util.UUID;
 
 @Entity
 @Table(name = "users")
@@ -55,6 +56,10 @@ public class User extends BaseEntity {
 
     @Column(name = "keycloak_id")
     private String keycloakId;
+
+    /** The guardian who set up this managed learner's sign-in; null for an account the person created. */
+    @Column(name = "sign_in_set_up_by")
+    private UUID signInSetUpBy;
 
     @Column(name = "gender")
     @Convert(converter = GenderConverter.class)
