@@ -101,4 +101,10 @@ public interface KeycloakUserService {
 
     /** Replaces the user's password with a temporary one they must change at next login. */
     void setTemporaryPassword(String userId, String password, String realm);
+
+    /**
+     * Replaces the user's password with a permanent one, leaving any other required actions in place. Throws
+     * {@link IllegalArgumentException} when the realm password policy rejects the password.
+     */
+    void setPassword(String userId, String password, String realm);
 }

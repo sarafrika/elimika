@@ -145,6 +145,26 @@ public class ManagedLearnerAccountServiceImpl implements ManagedLearnerAccountSe
         return new LearnerSignIn(SignInStatus.PENDING_EMAIL_CONFIRMATION, learner.getEmail());
     }
 
+    /** Signing out is best effort: the password has changed by then, so a failure there must not report one. */
+    @Override
+    public LearnerSignIn resetPassword(UUID learnerUserUuid, String password) {
+        User learner = findLearner(learnerUserUuid);
+        if (learner.getKeycloakId() == null) {
+            throw new IllegalStateException("This learner has no sign-in yet. Set it up first.");
+        }
+        if (learner.getSignInSetUpBy() == null) {
+            throw new IllegalStateException("This learner has their own Sarafrika ID; only they can change its password.");
+        }
+        keycloakUserService.setPassword(learner.getKeycloakId(), password, realm);
+        try {
+            keycloakUserService.logoutUser(learner.getKeycloakId(), realm);
+        } catch (RuntimeException e) {
+            log.warn("Reset the password of learner {} but could not sign them out", learnerUserUuid, e);
+        }
+        log.info("Reset the password of learner {}", learnerUserUuid);
+        return new LearnerSignIn(statusOf(learner), learner.getEmail());
+    }
+
     @Override
     @Transactional(readOnly = true)
     public LearnerSignIn getSignIn(UUID learnerUserUuid) {

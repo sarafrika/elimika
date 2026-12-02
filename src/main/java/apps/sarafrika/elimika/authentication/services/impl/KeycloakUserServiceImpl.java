@@ -6,6 +6,8 @@ import apps.sarafrika.elimika.shared.event.user.SuccessfulUserCreation;
 import apps.sarafrika.elimika.shared.event.user.UserCreationEvent;
 import apps.sarafrika.elimika.shared.exceptions.KeycloakException;
 import apps.sarafrika.elimika.shared.utils.PhoneNumbers;
+import jakarta.ws.rs.BadRequestException;
+import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -172,19 +174,14 @@ public class KeycloakUserServiceImpl implements KeycloakUserService {
         UserRepresentation user = registrationRepresentation(registration);
         user.setEmailVerified(emailVerified);
         user.setRequiredActions(requiredActions);
-        CredentialRepresentation credential = new CredentialRepresentation();
-        credential.setType(CredentialRepresentation.PASSWORD);
-        credential.setValue(password);
-        credential.setTemporary(false);
-        user.setCredentials(List.of(credential));
+        user.setCredentials(List.of(passwordCredential(password, false)));
 
         try (Response response = getUsersResource(realm).create(user)) {
             if (response.getStatus() == Response.Status.BAD_REQUEST.getStatusCode()) {
                 String error = response.readEntity(String.class);
                 if (error != null && error.contains("invalidPassword")) {
                     log.info("Keycloak rejected a registration password under the realm password policy");
-                    throw new IllegalArgumentException("The password does not meet the password requirements: "
-                            + passwordPolicyDescription(error));
+                    throw passwordPolicyViolation(error);
                 }
                 log.error("Creation failed. Status: 400, Error: {}", error);
                 throw new KeycloakException("Invalid data: " + error);
@@ -210,6 +207,19 @@ public class KeycloakUserServiceImpl implements KeycloakUserService {
         putIfPresent(attributes, "gender", registration.gender());
         user.setAttributes(attributes);
         return user;
+    }
+
+    private static IllegalArgumentException passwordPolicyViolation(String error) {
+        return new IllegalArgumentException("The password does not meet the password requirements: "
+                + passwordPolicyDescription(error));
+    }
+
+    private static CredentialRepresentation passwordCredential(String password, boolean temporary) {
+        CredentialRepresentation credential = new CredentialRepresentation();
+        credential.setType(CredentialRepresentation.PASSWORD);
+        credential.setValue(password);
+        credential.setTemporary(temporary);
+        return credential;
     }
 
     /** Keycloak answers {@code {"error":"invalidPassword…","error_description":"Invalid password: …"}}. */
@@ -246,15 +256,29 @@ public class KeycloakUserServiceImpl implements KeycloakUserService {
 
     @Override
     public void setTemporaryPassword(String userId, String password, String realm) {
-        CredentialRepresentation credential = new CredentialRepresentation();
-        credential.setType(CredentialRepresentation.PASSWORD);
-        credential.setValue(password);
-        credential.setTemporary(true);
         try {
-            getUsersResource(realm).get(userId).resetPassword(credential);
+            getUsersResource(realm).get(userId).resetPassword(passwordCredential(password, true));
         } catch (Exception e) {
             log.error("Failed to set temporary password", e);
             throw new KeycloakException("Password reset failed: " + e.getMessage());
+        }
+    }
+
+    @Override
+    public void setPassword(String userId, String password, String realm) {
+        try {
+            getUsersResource(realm).get(userId).resetPassword(passwordCredential(password, false));
+        } catch (BadRequestException e) {
+            String error = e.getResponse().readEntity(String.class);
+            if (error != null && error.contains("invalidPassword")) {
+                log.info("Keycloak rejected a new password under the realm password policy");
+                throw passwordPolicyViolation(error);
+            }
+            log.error("Password reset failed. Status: 400, Error: {}", error);
+            throw new KeycloakException("Password reset failed: " + error);
+        } catch (WebApplicationException e) {
+            log.error("Password reset failed. Status: {}", e.getResponse().getStatus(), e);
+            throw new KeycloakException("Password reset failed with status " + e.getResponse().getStatus());
         }
     }
 
