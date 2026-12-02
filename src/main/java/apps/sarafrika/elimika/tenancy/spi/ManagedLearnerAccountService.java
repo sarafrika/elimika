@@ -30,6 +30,16 @@ public interface ManagedLearnerAccountService {
     /** Emails the confirmation link again; {@link IllegalStateException} unless the email awaits confirmation. */
     LearnerSignIn resendEmailConfirmation(UUID learnerUserUuid);
 
+    /**
+     * Replaces the password of a login a guardian set up, confirmed or not, and signs the learner out everywhere.
+     * The learner signs in with the new password; a pending email confirmation stays pending.
+     *
+     * @throws apps.sarafrika.elimika.shared.exceptions.ResourceNotFoundException when there is no such user
+     * @throws IllegalStateException when the learner has no login, or has a Sarafrika ID of their own
+     * @throws IllegalArgumentException when the realm password policy rejects the password
+     */
+    LearnerSignIn resetPassword(UUID learnerUserUuid, String password);
+
     /** Whether the learner can sign in, and with which email. */
     LearnerSignIn getSignIn(UUID learnerUserUuid);
 

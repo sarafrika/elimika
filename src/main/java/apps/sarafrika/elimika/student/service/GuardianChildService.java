@@ -1,5 +1,6 @@
 package apps.sarafrika.elimika.student.service;
 
+import apps.sarafrika.elimika.student.dto.ChildPasswordResetRequestDTO;
 import apps.sarafrika.elimika.student.dto.ChildSignInDTO;
 import apps.sarafrika.elimika.student.dto.ChildSignInRequestDTO;
 import apps.sarafrika.elimika.student.dto.GuardianChildRequestDTO;
@@ -25,5 +26,8 @@ public interface GuardianChildService {
 
     /** Emails the child's confirmation link again. */
     ChildSignInDTO resendChildEmailConfirmation(UUID studentUuid);
+
+    /** Sets a new password on the sign-in a guardian set up for the child, and signs the child out everywhere. */
+    ChildSignInDTO resetChildPassword(UUID guardianUserUuid, UUID studentUuid, ChildPasswordResetRequestDTO request);
 
 }

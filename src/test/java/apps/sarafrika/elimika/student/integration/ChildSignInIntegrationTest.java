@@ -34,19 +34,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * A parent sets up sign-in for a child they added, which waits for the child to confirm the email: {@code POST /api/v1/guardians/me/students/{uuid}/sign-in} over
- * real HTTP and the Flyway schema, with Keycloak mocked at its SPI.
+ * real HTTP and the Flyway schema, with Keycloak mocked at its SPI. The parent may later reset that login's password
+ * ({@code PUT …/sign-in/password}).
  */
 // Each class gets its own database; a cached context must not outlive it.
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
@@ -76,6 +80,7 @@ class ChildSignInIntegrationTest {
     private static final String OTHER_SUBJECT = "keycloak-other";
     private static final String CHILD_KEYCLOAK_ID = "keycloak-child";
     private static final String PASSWORD = "Child-passphrase-1";
+    private static final String NEW_PASSWORD = "Child-passphrase-2";
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JdbcTemplate jdbc;
@@ -272,6 +277,113 @@ class ChildSignInIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON).content(signIn("wanjiru@example.com")))
                 .andExpect(status().isUnauthorized());
         verify(keycloakUserService, never()).registerUserWithPasswordPendingEmailVerification(any(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("the parent resets the password of the login they set up, confirmed or not, and the child is signed out")
+    void parentResetsChildPassword() throws Exception {
+        UUID studentUuid = addChild();
+        setUpSignIn(studentUuid);
+
+        mockMvc.perform(put(passwordPath(studentUuid)).with(as(PARENT_SUBJECT))
+                        .contentType(MediaType.APPLICATION_JSON).content(newPassword(NEW_PASSWORD)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("PENDING_EMAIL_CONFIRMATION"))
+                .andExpect(jsonPath("$.data.password").doesNotExist());
+
+        confirmChildEmail();
+        mockMvc.perform(put(passwordPath(studentUuid)).with(as(PARENT_SUBJECT))
+                        .contentType(MediaType.APPLICATION_JSON).content(newPassword(NEW_PASSWORD)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.student_uuid").value(studentUuid.toString()))
+                .andExpect(jsonPath("$.data.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.data.email").value("wanjiru@example.com"));
+        verify(keycloakUserService, times(2)).setPassword(eq(CHILD_KEYCLOAK_ID), eq(NEW_PASSWORD), anyString());
+        verify(keycloakUserService, times(2)).logoutUser(eq(CHILD_KEYCLOAK_ID), anyString());
+        verify(keycloakUserService, never()).setTemporaryPassword(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("a reset succeeds even when signing the child out fails, since the password has already changed")
+    void resetSurvivesFailedSignOut() throws Exception {
+        UUID studentUuid = addChild();
+        setUpSignIn(studentUuid);
+        doThrow(new KeycloakException("Logout failed")).when(keycloakUserService).logoutUser(anyString(), anyString());
+
+        mockMvc.perform(put(passwordPath(studentUuid)).with(as(PARENT_SUBJECT))
+                        .contentType(MediaType.APPLICATION_JSON).content(newPassword(NEW_PASSWORD)))
+                .andExpect(status().isOk());
+        verify(keycloakUserService).setPassword(eq(CHILD_KEYCLOAK_ID), eq(NEW_PASSWORD), anyString());
+    }
+
+    @Test
+    @DisplayName("no reset without a parent-made login: none yet, or the child's own Sarafrika ID, is a 409")
+    void resetNeedsParentMadeLogin() throws Exception {
+        UUID studentUuid = addChild();
+        mockMvc.perform(put(passwordPath(studentUuid)).with(as(PARENT_SUBJECT))
+                        .contentType(MediaType.APPLICATION_JSON).content(newPassword(NEW_PASSWORD)))
+                .andExpect(status().isConflict());
+
+        jdbc.update("UPDATE users SET email = 'own@example.com', keycloak_id = 'keycloak-own' "
+                + "WHERE uuid = (SELECT user_uuid FROM students WHERE uuid = ?)", studentUuid);
+        mockMvc.perform(put(passwordPath(studentUuid)).with(as(PARENT_SUBJECT))
+                        .contentType(MediaType.APPLICATION_JSON).content(newPassword(NEW_PASSWORD)))
+                .andExpect(status().isConflict());
+        verify(keycloakUserService, never()).setPassword(anyString(), anyString(), anyString());
+        verify(keycloakUserService, never()).logoutUser(anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("a reset password the policy rejects, or a short one, is a 400 and nobody is signed out")
+    void weakResetPasswordIsRefused() throws Exception {
+        UUID studentUuid = addChild();
+        setUpSignIn(studentUuid);
+        doThrow(new IllegalArgumentException("The password does not meet the password requirements"))
+                .when(keycloakUserService).setPassword(anyString(), anyString(), anyString());
+
+        mockMvc.perform(put(passwordPath(studentUuid)).with(as(PARENT_SUBJECT))
+                        .contentType(MediaType.APPLICATION_JSON).content(newPassword(NEW_PASSWORD)))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(put(passwordPath(studentUuid)).with(as(PARENT_SUBJECT))
+                        .contentType(MediaType.APPLICATION_JSON).content(newPassword("short")))
+                .andExpect(status().isBadRequest());
+        verify(keycloakUserService, never()).logoutUser(anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("only a parent or guardian with full access may reset the password")
+    void onlyFullAccessGuardiansMayResetPassword() throws Exception {
+        UUID studentUuid = addChild();
+        setUpSignIn(studentUuid);
+        mockMvc.perform(put(passwordPath(studentUuid)).with(as(OTHER_SUBJECT))
+                        .contentType(MediaType.APPLICATION_JSON).content(newPassword(NEW_PASSWORD)))
+                .andExpect(status().isForbidden());
+
+        jdbc.update("UPDATE student_guardian_links SET share_scope = 'ACADEMICS' WHERE student_uuid = ?", studentUuid);
+        mockMvc.perform(put(passwordPath(studentUuid)).with(as(PARENT_SUBJECT))
+                        .contentType(MediaType.APPLICATION_JSON).content(newPassword(NEW_PASSWORD)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(put(passwordPath(studentUuid))
+                        .contentType(MediaType.APPLICATION_JSON).content(newPassword(NEW_PASSWORD)))
+                .andExpect(status().isUnauthorized());
+        verify(keycloakUserService, never()).setPassword(anyString(), anyString(), anyString());
+    }
+
+    private void setUpSignIn(UUID studentUuid) throws Exception {
+        mockMvc.perform(post(signInPath(studentUuid)).with(as(PARENT_SUBJECT))
+                        .contentType(MediaType.APPLICATION_JSON).content(signIn("wanjiru@example.com")))
+                .andExpect(status().isCreated());
+    }
+
+    private static String passwordPath(UUID studentUuid) {
+        return signInPath(studentUuid) + "/password";
+    }
+
+    private static String newPassword(String password) {
+        return """
+                {"password":"%s"}
+                """.formatted(password);
     }
 
     private UUID addChild() throws Exception {

@@ -2,6 +2,7 @@ package apps.sarafrika.elimika.student.controller;
 
 import apps.sarafrika.elimika.shared.dto.ApiResponse;
 import apps.sarafrika.elimika.shared.security.DomainSecurityService;
+import apps.sarafrika.elimika.student.dto.ChildPasswordResetRequestDTO;
 import apps.sarafrika.elimika.student.dto.ChildSignInDTO;
 import apps.sarafrika.elimika.student.dto.ChildSignInRequestDTO;
 import apps.sarafrika.elimika.student.dto.GuardianChildRequestDTO;
@@ -155,6 +156,29 @@ public class GuardianAccessController {
     public ResponseEntity<ApiResponse<ChildSignInDTO>> resendChildEmailConfirmation(@PathVariable UUID studentUuid) {
         ChildSignInDTO signIn = guardianChildService.resendChildEmailConfirmation(studentUuid);
         return ResponseEntity.ok(ApiResponse.success(signIn, "We emailed the confirmation link again"));
+    }
+
+    @PutMapping("/me/students/{studentUuid}/sign-in/password")
+    @PreAuthorize("@guardianLinkSecurityService.canManageChildSignIn(#studentUuid)")
+    @Operation(
+            summary = "Reset my child's password",
+            description = "Sets a new password on the sign-in the parent set up for the child, whether or not the "
+                    + "child has confirmed the email yet, and signs the child out of every session. The child then "
+                    + "signs in with the new password. Same access rule as setting up sign-in. 400 for a password the "
+                    + "password policy rejects; 409 when the child has no sign-in yet, or has a Sarafrika ID of their "
+                    + "own, whose password only they can change.",
+            responses = {
+                    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Password reset",
+                            content = @Content(schema = @Schema(implementation = ChildSignInDTO.class))),
+                    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Invalid password"),
+                    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Caller is not this child's parent or guardian with full access"),
+                    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "No sign-in set up by a parent")
+            }
+    )
+    public ResponseEntity<ApiResponse<ChildSignInDTO>> resetChildPassword(
+            @PathVariable UUID studentUuid, @Valid @RequestBody ChildPasswordResetRequestDTO request) {
+        ChildSignInDTO signIn = guardianChildService.resetChildPassword(requireCurrentUser(), studentUuid, request);
+        return ResponseEntity.ok(ApiResponse.success(signIn, "Your child's password was changed"));
     }
 
     @GetMapping("/me/students")

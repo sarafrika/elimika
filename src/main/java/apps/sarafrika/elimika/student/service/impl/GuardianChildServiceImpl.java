@@ -3,6 +3,7 @@ package apps.sarafrika.elimika.student.service.impl;
 import apps.sarafrika.elimika.shared.exceptions.DuplicateResourceException;
 import apps.sarafrika.elimika.shared.exceptions.ResourceNotFoundException;
 import apps.sarafrika.elimika.shared.spi.MinorLearnerLookupService;
+import apps.sarafrika.elimika.student.dto.ChildPasswordResetRequestDTO;
 import apps.sarafrika.elimika.student.dto.ChildSignInDTO;
 import apps.sarafrika.elimika.student.dto.ChildSignInRequestDTO;
 import apps.sarafrika.elimika.student.dto.GuardianChildRequestDTO;
@@ -103,6 +104,15 @@ public class GuardianChildServiceImpl implements GuardianChildService {
     @Override
     public ChildSignInDTO resendChildEmailConfirmation(UUID studentUuid) {
         LearnerSignIn signIn = managedLearnerAccountService.resendEmailConfirmation(childUserUuid(studentUuid));
+        return new ChildSignInDTO(studentUuid, signIn.status(), signIn.email());
+    }
+
+    @Override
+    public ChildSignInDTO resetChildPassword(UUID guardianUserUuid, UUID studentUuid,
+                                             ChildPasswordResetRequestDTO request) {
+        LearnerSignIn signIn = managedLearnerAccountService.resetPassword(childUserUuid(studentUuid),
+                request.password());
+        log.info("Guardian {} reset the password of learner {}", guardianUserUuid, studentUuid);
         return new ChildSignInDTO(studentUuid, signIn.status(), signIn.email());
     }
 
