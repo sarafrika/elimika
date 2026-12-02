@@ -1,3 +1,10 @@
+# [2.202.0](https://github.com/sarafrika/elimika/compare/v2.201.0...v2.202.0) (2026-12-02)
+
+
+### Features
+
+* **student:** let guardians set up email-confirmed sign-in for managed children ([#276](https://github.com/sarafrika/elimika/issues/276)) ([9267f52](https://github.com/sarafrika/elimika/commit/9267f52f2494e61201be9052801225657722acbf))
+
 # [2.201.0](https://github.com/sarafrika/elimika/compare/v2.200.2...v2.201.0) (2026-11-30)
 
 
