@@ -79,6 +79,14 @@ public interface KeycloakUserService {
     String registerVerifiedUserWithPassword(KeycloakRegistration registration, String password, String realm);
 
     /**
+     * Creates a Keycloak account with a permanent password whose email is not yet verified: {@code VERIFY_EMAIL} is
+     * pending, so it cannot sign in until the emailed link is followed. Sends no email itself. Throws
+     * {@link IllegalArgumentException} when the realm password policy rejects the password.
+     */
+    String registerUserWithPasswordPendingEmailVerification(KeycloakRegistration registration, String password,
+                                                            String realm);
+
+    /**
      * Deletes a Keycloak user. Used to undo a registration whose Elimika side failed to commit.
      */
     void deleteUser(String userId, String realm);

@@ -5,6 +5,7 @@ import apps.sarafrika.elimika.course.spi.LearnerProgramProgressView;
 import apps.sarafrika.elimika.student.util.enums.GuardianLinkStatus;
 import apps.sarafrika.elimika.student.util.enums.GuardianRelationshipType;
 import apps.sarafrika.elimika.student.util.enums.GuardianShareScope;
+import apps.sarafrika.elimika.tenancy.spi.ManagedLearnerAccountService.SignInStatus;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -29,9 +30,10 @@ class GuardianJsonContractTest {
     @DisplayName("the guardian's learner list and dashboard serialise in snake_case")
     void guardianPayloadsAreSnakeCase() {
         JsonNode summary = mapper.valueToTree(new GuardianStudentSummaryDTO(UUID.randomUUID(), UUID.randomUUID(), "Sam",
-                GuardianRelationshipType.values()[0], GuardianShareScope.values()[0], GuardianLinkStatus.values()[0], true));
+                GuardianRelationshipType.values()[0], GuardianShareScope.values()[0], GuardianLinkStatus.values()[0], true, SignInStatus.ACTIVE, "sam@example.com"));
         assertThat(fieldNames(summary)).containsExactlyInAnyOrder(
-                "link_uuid", "student_uuid", "student_name", "relationship_type", "share_scope", "status", "primary_guardian");
+                "link_uuid", "student_uuid", "student_name", "relationship_type", "share_scope", "status", "primary_guardian",
+                "sign_in_status", "sign_in_email");
 
         LearnerCourseProgressView course = new LearnerCourseProgressView(UUID.randomUUID(), UUID.randomUUID(), "JS",
                 "active", BigDecimal.TEN, LocalDateTime.of(2026, 10, 20, 9, 0));

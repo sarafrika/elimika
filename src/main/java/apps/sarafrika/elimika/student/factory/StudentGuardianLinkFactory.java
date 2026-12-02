@@ -3,6 +3,7 @@ package apps.sarafrika.elimika.student.factory;
 import apps.sarafrika.elimika.student.dto.GuardianStudentLinkDTO;
 import apps.sarafrika.elimika.student.dto.GuardianStudentSummaryDTO;
 import apps.sarafrika.elimika.student.model.StudentGuardianLink;
+import apps.sarafrika.elimika.tenancy.spi.ManagedLearnerAccountService.LearnerSignIn;
 
 public final class StudentGuardianLinkFactory {
 
@@ -28,7 +29,7 @@ public final class StudentGuardianLinkFactory {
         );
     }
 
-    public static GuardianStudentSummaryDTO toSummary(StudentGuardianLink link, String studentName) {
+    public static GuardianStudentSummaryDTO toSummary(StudentGuardianLink link, String studentName, LearnerSignIn signIn) {
         return new GuardianStudentSummaryDTO(
                 link.getUuid(),
                 link.getStudentUuid(),
@@ -36,7 +37,9 @@ public final class StudentGuardianLinkFactory {
                 link.getRelationshipType(),
                 link.getShareScope(),
                 link.getStatus(),
-                link.isPrimaryGuardian()
+                link.isPrimaryGuardian(),
+                signIn.status(),
+                signIn.email()
         );
     }
 }

@@ -15,6 +15,7 @@ import apps.sarafrika.elimika.student.repository.StudentRepository;
 import apps.sarafrika.elimika.student.service.GuardianAccessService;
 import apps.sarafrika.elimika.student.util.enums.GuardianLinkStatus;
 import apps.sarafrika.elimika.student.util.enums.GuardianShareScope;
+import apps.sarafrika.elimika.tenancy.spi.ManagedLearnerAccountService;
 import apps.sarafrika.elimika.tenancy.spi.UserLookupService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -41,6 +42,7 @@ public class GuardianAccessServiceImpl implements GuardianAccessService {
     private final StudentGuardianLinkRepository guardianLinkRepository;
     private final StudentRepository studentRepository;
     private final UserLookupService userLookupService;
+    private final ManagedLearnerAccountService managedLearnerAccountService;
     private final LearnerProgressLookupService learnerProgressLookupService;
     private final ApplicationEventPublisher applicationEventPublisher;
 
@@ -133,7 +135,8 @@ public class GuardianAccessServiceImpl implements GuardianAccessService {
                     if (student == null) {
                         return null;
                     }
-                    return StudentGuardianLinkFactory.toSummary(link, student.getFullName());
+                    return StudentGuardianLinkFactory.toSummary(link, student.getFullName(),
+                            managedLearnerAccountService.getSignIn(student.getUserUuid()));
                 })
                 .filter(Objects::nonNull)
                 .toList();

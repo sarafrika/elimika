@@ -1,7 +1,10 @@
 package apps.sarafrika.elimika.student.service.impl;
 
 import apps.sarafrika.elimika.shared.exceptions.DuplicateResourceException;
+import apps.sarafrika.elimika.shared.exceptions.ResourceNotFoundException;
 import apps.sarafrika.elimika.shared.spi.MinorLearnerLookupService;
+import apps.sarafrika.elimika.student.dto.ChildSignInDTO;
+import apps.sarafrika.elimika.student.dto.ChildSignInRequestDTO;
 import apps.sarafrika.elimika.student.dto.GuardianChildRequestDTO;
 import apps.sarafrika.elimika.student.dto.GuardianStudentLinkDTO;
 import apps.sarafrika.elimika.student.dto.GuardianStudentLinkRequest;
@@ -17,6 +20,7 @@ import apps.sarafrika.elimika.student.util.enums.GuardianLinkStatus;
 import apps.sarafrika.elimika.student.util.enums.GuardianRelationshipType;
 import apps.sarafrika.elimika.student.util.enums.GuardianShareScope;
 import apps.sarafrika.elimika.tenancy.spi.ManagedLearnerAccountService;
+import apps.sarafrika.elimika.tenancy.spi.ManagedLearnerAccountService.LearnerSignIn;
 import apps.sarafrika.elimika.tenancy.spi.ManagedLearnerAccountService.ManagedLearnerAccount;
 import apps.sarafrika.elimika.tenancy.spi.UserLookupService;
 import lombok.RequiredArgsConstructor;
@@ -85,6 +89,27 @@ public class GuardianChildServiceImpl implements GuardianChildService {
                 null), guardianUserUuid);
         log.info("Guardian {} added managed learner {}", guardianUserUuid, student.uuid());
         return link;
+    }
+
+    /** Not transactional: the account service creates the Keycloak account, then commits on its own. */
+    @Override
+    public ChildSignInDTO setUpChildSignIn(UUID guardianUserUuid, UUID studentUuid, ChildSignInRequestDTO request) {
+        LearnerSignIn signIn = managedLearnerAccountService.setUpSignIn(childUserUuid(studentUuid), guardianUserUuid,
+                request.email(), request.password());
+        log.info("Guardian {} set up sign-in for learner {}", guardianUserUuid, studentUuid);
+        return new ChildSignInDTO(studentUuid, signIn.status(), signIn.email());
+    }
+
+    @Override
+    public ChildSignInDTO resendChildEmailConfirmation(UUID studentUuid) {
+        LearnerSignIn signIn = managedLearnerAccountService.resendEmailConfirmation(childUserUuid(studentUuid));
+        return new ChildSignInDTO(studentUuid, signIn.status(), signIn.email());
+    }
+
+    private UUID childUserUuid(UUID studentUuid) {
+        return studentRepository.findByUuid(studentUuid)
+                .map(Student::getUserUuid)
+                .orElseThrow(() -> new ResourceNotFoundException("Learner not found"));
     }
 
     /** Guards against a double submit: the same name and date of birth among the guardian's linked learners. */
