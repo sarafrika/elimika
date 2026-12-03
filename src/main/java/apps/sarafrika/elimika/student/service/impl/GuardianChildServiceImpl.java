@@ -75,7 +75,7 @@ public class GuardianChildServiceImpl implements GuardianChildService {
         requireNotAlreadyAdded(guardianUserUuid, request);
 
         UUID childUserUuid = managedLearnerAccountService.createManagedLearnerAccount(new ManagedLearnerAccount(
-                request.firstName(), request.middleName(), request.lastName(), request.dob()));
+                request.firstName(), request.middleName(), request.lastName(), request.dob(), request.gender()));
 
         // createStudent applies the learner age gate and grants the child the student domain.
         StudentDTO student = studentService.createStudent(new StudentDTO(null, childUserUuid, null, null,

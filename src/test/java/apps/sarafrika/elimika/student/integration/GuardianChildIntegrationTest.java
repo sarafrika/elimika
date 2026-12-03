@@ -93,12 +93,13 @@ class GuardianChildIntegrationTest {
                 .andExpect(jsonPath("$.data.status").value("ACTIVE"))
                 .andExpect(jsonPath("$.data.primary_guardian").value(true));
 
-        Map<String, Object> childUser = jdbc.queryForMap("SELECT u.email, u.keycloak_id, u.dob, u.user_no, s.full_name "
+        Map<String, Object> childUser = jdbc.queryForMap("SELECT u.email, u.keycloak_id, u.dob, u.gender, u.user_no, s.full_name "
                 + "FROM students s JOIN users u ON u.uuid = s.user_uuid WHERE u.uuid <> ?", parentUserUuid);
         assertThat(childUser.get("email")).isNull();
         assertThat(childUser.get("keycloak_id")).isNull();
         assertThat(childUser.get("user_no")).asString().matches("[0-9]{9}");
         assertThat(childUser.get("full_name")).isEqualTo("Wanjiru Kamau");
+        assertThat(childUser.get("gender")).isEqualTo("MALE");
 
         mockMvc.perform(get("/api/v1/guardians/me/students").with(parent()))
                 .andExpect(status().isOk())
@@ -119,7 +120,7 @@ class GuardianChildIntegrationTest {
     }
 
     @Test
-    @DisplayName("refuses adults, sponsors and students below the age gate, leaving no account behind")
+    @DisplayName("refuses adults, sponsors, students below the age gate and a missing gender, leaving no account behind")
     void ineligibleChildrenAreRefused() throws Exception {
         mockMvc.perform(post("/api/v1/guardians/me/students").with(parent())
                         .contentType(MediaType.APPLICATION_JSON).content(child("Adult", "Kamau", yearsAgo(19), "PARENT")))
@@ -130,6 +131,11 @@ class GuardianChildIntegrationTest {
         // The seeded learner age gate starts at 5; the child's account rolls back with the profile.
         mockMvc.perform(post("/api/v1/guardians/me/students").with(parent())
                         .contentType(MediaType.APPLICATION_JSON).content(child("Toddler", "Kamau", yearsAgo(3), "PARENT")))
+                .andExpect(status().isBadRequest());
+        // Sarafrika ID needs a gender before the child can be given sign-in, so it is asked for up front.
+        mockMvc.perform(post("/api/v1/guardians/me/students").with(parent())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(child("Wanjiru", "Kamau", yearsAgo(9), "PARENT").replace(",\"gender\":\"MALE\"", "")))
                 .andExpect(status().isBadRequest());
 
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users", Integer.class)).isEqualTo(1);
@@ -177,7 +183,7 @@ class GuardianChildIntegrationTest {
 
     private static String child(String firstName, String lastName, LocalDate dob, String relationship) {
         return """
-                {"first_name":"%s","last_name":"%s","dob":"%s","relationship_type":"%s"}
+                {"first_name":"%s","last_name":"%s","dob":"%s","gender":"MALE","relationship_type":"%s"}
                 """.formatted(firstName, lastName, dob, relationship);
     }
 

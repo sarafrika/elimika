@@ -1,5 +1,7 @@
 package apps.sarafrika.elimika.tenancy.spi;
 
+import apps.sarafrika.elimika.shared.enums.Gender;
+
 import java.time.LocalDate;
 import java.util.UUID;
 
@@ -14,14 +16,16 @@ public interface ManagedLearnerAccountService {
     UUID createManagedLearnerAccount(ManagedLearnerAccount account);
 
     /**
-     * Gives a learner a Keycloak account with the email and password their guardian chose. The account stays
+     * Gives a learner a Keycloak account with the email and password their guardian chose, the learner's gender, and
+     * the guardian's own phone number, both of which realms such as Sarafrika ID's require. The account stays
      * inactive until the learner's email is confirmed through the link emailed to it. While it is unconfirmed, a
      * guardian may call this again to replace the email and password; the old account is deleted. Runs its own
      * transactions and must not be called inside one, because a Keycloak account whose database side fails is
      * deleted again.
      *
      * @throws apps.sarafrika.elimika.shared.exceptions.ResourceNotFoundException when there is no such user
-     * @throws IllegalStateException when the learner can already sign in, or has a Sarafrika ID of their own
+     * @throws IllegalStateException when the learner can already sign in, has a Sarafrika ID of their own or no
+     *                               gender, or the guardian has no phone number
      * @throws apps.sarafrika.elimika.shared.exceptions.DuplicateResourceException when the email is already in use
      * @throws IllegalArgumentException when the realm password policy rejects the password
      */
@@ -43,7 +47,7 @@ public interface ManagedLearnerAccountService {
     /** Whether the learner can sign in, and with which email. */
     LearnerSignIn getSignIn(UUID learnerUserUuid);
 
-    record ManagedLearnerAccount(String firstName, String middleName, String lastName, LocalDate dob) {
+    record ManagedLearnerAccount(String firstName, String middleName, String lastName, LocalDate dob, Gender gender) {
     }
 
     /** {@code email} is null exactly when {@code status} is {@link SignInStatus#NONE}. */

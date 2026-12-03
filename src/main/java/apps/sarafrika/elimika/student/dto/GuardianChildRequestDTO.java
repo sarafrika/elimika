@@ -1,5 +1,6 @@
 package apps.sarafrika.elimika.student.dto;
 
+import apps.sarafrika.elimika.shared.enums.Gender;
 import apps.sarafrika.elimika.student.util.enums.GuardianRelationshipType;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -41,6 +42,13 @@ public record GuardianChildRequestDTO(
         @Past(message = "Date of birth must be in the past")
         @JsonProperty("dob")
         LocalDate dob,
+
+        @Schema(description = "**[REQUIRED]** Child's gender. Sarafrika ID requires it on every account, so the child "
+                + "cannot be given sign-in without it.", example = "FEMALE",
+                allowableValues = {"MALE", "FEMALE", "PREFER_NOT_TO_SAY"}, requiredMode = Schema.RequiredMode.REQUIRED)
+        @NotNull(message = "Gender is required")
+        @JsonProperty("gender")
+        Gender gender,
 
         @Schema(description = "**[REQUIRED]** How the guardian relates to the child: `PARENT` or `GUARDIAN`.",
                 example = "PARENT", allowableValues = {"PARENT", "GUARDIAN"},

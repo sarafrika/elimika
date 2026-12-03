@@ -31,6 +31,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -81,6 +82,7 @@ class ChildSignInIntegrationTest {
     private static final String CHILD_KEYCLOAK_ID = "keycloak-child";
     private static final String PASSWORD = "Child-passphrase-1";
     private static final String NEW_PASSWORD = "Child-passphrase-2";
+    private static final String PARENT_PHONE = "+254712345678";
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JdbcTemplate jdbc;
@@ -95,9 +97,9 @@ class ChildSignInIntegrationTest {
     void seed() {
         jdbc.execute("TRUNCATE student_guardian_links, students, user_domain_mapping, users RESTART IDENTITY CASCADE");
         parentUserUuid = UUID.randomUUID();
-        jdbc.update("INSERT INTO users (uuid, user_no, first_name, last_name, email, keycloak_id, dob, created_by) "
-                        + "VALUES (?, '100000001', 'Mary', 'Kamau', 'mary@test.local', ?, '1985-04-12', 'test')",
-                parentUserUuid, PARENT_SUBJECT);
+        jdbc.update("INSERT INTO users (uuid, user_no, first_name, last_name, email, keycloak_id, dob, phone_number, "
+                        + "created_by) VALUES (?, '100000001', 'Mary', 'Kamau', 'mary@test.local', ?, '1985-04-12', ?, 'test')",
+                parentUserUuid, PARENT_SUBJECT, PARENT_PHONE);
         jdbc.update("INSERT INTO users (uuid, user_no, first_name, last_name, email, keycloak_id, dob, created_by) "
                         + "VALUES (?, '100000002', 'Other', 'Adult', 'other@test.local', ?, '1980-01-01', 'test')",
                 UUID.randomUUID(), OTHER_SUBJECT);
@@ -130,16 +132,23 @@ class ChildSignInIntegrationTest {
         assertThat(registration.getValue().firstName()).isEqualTo("Wanjiru");
         assertThat(registration.getValue().lastName()).isEqualTo("Kamau");
         assertThat(registration.getValue().dateOfBirth()).isEqualTo(childDob());
+        // The Sarafrika ID realm rejects an account without a phone number and gender; a minor's carries the parent's.
+        assertThat(registration.getValue().phoneNumber()).isEqualTo(PARENT_PHONE);
+        assertThat(registration.getValue().gender()).isEqualTo("FEMALE");
         // The confirmation link goes to the child's address after commit.
         verify(keycloakUserService, timeout(5000)).sendRequiredActionEmail(eq(CHILD_KEYCLOAK_ID),
                 eq(List.of("VERIFY_EMAIL")), anyString(), any(), any(), any());
 
         Map<String, Object> child = jdbc.queryForMap("SELECT u.uuid, u.email, u.username, u.keycloak_id, "
-                + "u.sign_in_set_up_by FROM students s JOIN users u ON u.uuid = s.user_uuid WHERE s.uuid = ?", studentUuid);
+                + "u.sign_in_set_up_by, u.phone_number, u.gender FROM students s JOIN users u ON u.uuid = s.user_uuid "
+                + "WHERE s.uuid = ?", studentUuid);
         assertThat(child.get("email")).isEqualTo("wanjiru.kamau@example.com");
         assertThat(child.get("username")).isEqualTo("wanjiru.kamau@example.com");
         assertThat(child.get("keycloak_id")).isEqualTo(CHILD_KEYCLOAK_ID);
         assertThat(child.get("sign_in_set_up_by")).isEqualTo(parentUserUuid);
+        // The parent's number stays theirs: it is read at setup, not copied onto the child.
+        assertThat(child.get("phone_number")).isNull();
+        assertThat(child.get("gender")).isEqualTo("FEMALE");
 
         mockMvc.perform(get("/api/v1/guardians/me/students").with(as(PARENT_SUBJECT)))
                 .andExpect(jsonPath("$.data[0].sign_in_status").value("PENDING_EMAIL_CONFIRMATION"))
@@ -238,8 +247,30 @@ class ChildSignInIntegrationTest {
                 .andExpect(status().isBadRequest());
         mockMvc.perform(post(signInPath(studentUuid)).with(as(PARENT_SUBJECT))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"wanjiru@example.com\",\"password\":\"short\"}"))
+                        .content(signIn("wanjiru@example.com").replace(PASSWORD, "short")))
                 .andExpect(status().isBadRequest());
+        assertThat(childKeycloakId(studentUuid)).isNull();
+    }
+
+    @Test
+    @DisplayName("a child with no gender, or a parent with no phone number, is a 409 before any Keycloak account is made")
+    void childGenderAndParentPhoneAreRequired() throws Exception {
+        UUID studentUuid = addChild();
+        jdbc.update("UPDATE users SET gender = NULL WHERE uuid = (SELECT user_uuid FROM students WHERE uuid = ?)",
+                studentUuid);
+        mockMvc.perform(post(signInPath(studentUuid)).with(as(PARENT_SUBJECT))
+                        .contentType(MediaType.APPLICATION_JSON).content(signIn("wanjiru@example.com")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(containsString("gender")));
+
+        jdbc.update("UPDATE users SET gender = 'FEMALE' WHERE uuid = (SELECT user_uuid FROM students WHERE uuid = ?)",
+                studentUuid);
+        jdbc.update("UPDATE users SET phone_number = NULL WHERE uuid = ?", parentUserUuid);
+        mockMvc.perform(post(signInPath(studentUuid)).with(as(PARENT_SUBJECT))
+                        .contentType(MediaType.APPLICATION_JSON).content(signIn("wanjiru@example.com")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(containsString("phone number")));
+        verify(keycloakUserService, never()).registerUserWithPasswordPendingEmailVerification(any(), anyString(), anyString());
         assertThat(childKeycloakId(studentUuid)).isNull();
     }
 
@@ -390,7 +421,7 @@ class ChildSignInIntegrationTest {
         String response = mockMvc.perform(post("/api/v1/guardians/me/students").with(as(PARENT_SUBJECT))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"first_name":"Wanjiru","last_name":"Kamau","dob":"%s","relationship_type":"PARENT"}
+                                {"first_name":"Wanjiru","last_name":"Kamau","dob":"%s","gender":"FEMALE","relationship_type":"PARENT"}
                                 """.formatted(childDob())))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
