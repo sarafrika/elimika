@@ -118,19 +118,22 @@ public class GuardianAccessController {
     @PreAuthorize("@guardianLinkSecurityService.canManageChildSignIn(#studentUuid)")
     @Operation(
             summary = "Set up sign-in for my child",
-            description = "Gives a child who has no login a Sarafrika ID: the email the parent created for the child "
-                    + "and a password the parent chooses. A confirmation link is emailed to the child's address, and "
+            description = "Gives a child who has no login a Sarafrika ID: the email the parent created for the child, "
+                    + "and a password the parent chooses. Sarafrika ID also requires a gender and phone number: the "
+                    + "child's gender comes from when they were added, and the phone number is the parent's own, from "
+                    + "their profile. A confirmation link is emailed to the child's address, and "
                     + "the child can sign in only after following it; until then the status is "
                     + "PENDING_EMAIL_CONFIRMATION. Calling again before confirmation replaces the email and password "
                     + "and sends a new link. Requires an active PARENT or GUARDIAN link with FULL access to the "
                     + "child. 400 for a password the password policy rejects; 409 when the child can already sign "
-                    + "in, has a Sarafrika ID of their own, or the email belongs to another account.",
+                    + "in, has a Sarafrika ID of their own, the email belongs to another account, the child has no "
+                    + "gender, or the parent has no phone number on their profile.",
             responses = {
                     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "Sign-in set up; awaiting email confirmation",
                             content = @Content(schema = @Schema(implementation = ChildSignInDTO.class))),
                     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Invalid email or password"),
                     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Caller is not this child's parent or guardian with full access"),
-                    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "The child can already sign in, or the email is in use")
+                    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "The child can already sign in, the email is in use, or the child's gender or parent's phone number is missing")
             }
     )
     public ResponseEntity<ApiResponse<ChildSignInDTO>> setUpChildSignIn(

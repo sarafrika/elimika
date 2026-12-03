@@ -67,6 +67,7 @@ public class ManagedLearnerAccountServiceImpl implements ManagedLearnerAccountSe
         user.setMiddleName(blankToNull(account.middleName()));
         user.setLastName(account.lastName().trim());
         user.setDob(account.dob());
+        user.setGender(account.gender());
         user.setUserNo(userNumberService.nextUserNo());
         user.setActive(true);
         User saved = userRepository.save(user);
@@ -85,6 +86,15 @@ public class ManagedLearnerAccountServiceImpl implements ManagedLearnerAccountSe
     public LearnerSignIn setUpSignIn(UUID learnerUserUuid, UUID guardianUserUuid, String email, String password) {
         String normalisedEmail = email.trim().toLowerCase(Locale.ROOT);
         User learner = findLearner(learnerUserUuid);
+        if (learner.getGender() == null) {
+            throw new IllegalStateException("Add your child's gender first: their Sarafrika ID needs it.");
+        }
+        // A minor's Sarafrika ID carries the guardian's number, read here rather than copied onto the learner.
+        String guardianPhoneNumber = userRepository.findByUuid(guardianUserUuid)
+                .map(User::getPhoneNumber)
+                .filter(phone -> !phone.isBlank())
+                .orElseThrow(() -> new IllegalStateException(
+                        "Add a phone number to your profile first: your child's Sarafrika ID uses it."));
         SignInStatus status = statusOf(learner);
         if (status == SignInStatus.ACTIVE) {
             throw new IllegalStateException(learner.getSignInSetUpBy() == null
@@ -107,8 +117,8 @@ public class ManagedLearnerAccountServiceImpl implements ManagedLearnerAccountSe
         String keycloakId;
         try {
             keycloakId = keycloakUserService.registerUserWithPasswordPendingEmailVerification(new KeycloakRegistration(
-                    normalisedEmail, learner.getFirstName(), learner.getMiddleName(), learner.getLastName(), null,
-                    learner.getDob(), learner.getGender() == null ? null : learner.getGender().name()), password, realm);
+                    normalisedEmail, learner.getFirstName(), learner.getMiddleName(), learner.getLastName(),
+                    guardianPhoneNumber, learner.getDob(), learner.getGender().name()), password, realm);
         } catch (KeycloakException e) {
             if (e.getMessage() != null && e.getMessage().startsWith("User exists")) {
                 throw new DuplicateResourceException(EMAIL_IN_USE);
