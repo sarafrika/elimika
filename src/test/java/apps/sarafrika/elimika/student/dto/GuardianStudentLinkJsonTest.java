@@ -1,5 +1,6 @@
 package apps.sarafrika.elimika.student.dto;
 
+import apps.sarafrika.elimika.shared.enums.Gender;
 import apps.sarafrika.elimika.student.util.enums.GuardianLinkStatus;
 import apps.sarafrika.elimika.student.util.enums.GuardianRelationshipType;
 import apps.sarafrika.elimika.student.util.enums.GuardianShareScope;
@@ -50,7 +51,7 @@ class GuardianStudentLinkJsonTest {
     @DisplayName("The response is snake_case only")
     void responseIsSnakeCaseOnly() throws Exception {
         GuardianStudentLinkDTO dto = new GuardianStudentLinkDTO(UUID.randomUUID(), STUDENT, GUARDIAN, "Kid",
-                "Parent", GuardianRelationshipType.PARENT, GuardianShareScope.FULL, GuardianLinkStatus.ACTIVE,
+                Gender.MALE, "Parent", GuardianRelationshipType.PARENT, GuardianShareScope.FULL, GuardianLinkStatus.ACTIVE,
                 true, LocalDateTime.of(2026, 10, 1, 9, 0), null, "hi");
 
         JsonNode json = objectMapper.readTree(objectMapper.writeValueAsString(dto));
@@ -59,6 +60,7 @@ class GuardianStudentLinkJsonTest {
         assertThat(json.get("guardian_user_uuid").asString()).isEqualTo(GUARDIAN.toString());
         assertThat(json.get("primary_guardian").asBoolean()).isTrue();
         assertThat(json.has("relationship_type")).isTrue();
+        assertThat(json.get("student_gender").asString()).isEqualTo("MALE");
         assertThat(json.has("share_scope")).isTrue();
         assertThat(json.has("linked_date")).isTrue();
         assertThat(json.has("studentUuid")).isFalse();

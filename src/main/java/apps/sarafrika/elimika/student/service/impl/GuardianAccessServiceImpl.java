@@ -89,6 +89,7 @@ public class GuardianAccessServiceImpl implements GuardianAccessService {
         return StudentGuardianLinkFactory.toDTO(
                 savedLink,
                 student.getFullName(),
+                userLookupService.getUserGender(student.getUserUuid()).orElse(null),
                 guardianDisplayName
         );
     }
@@ -136,6 +137,7 @@ public class GuardianAccessServiceImpl implements GuardianAccessService {
                         return null;
                     }
                     return StudentGuardianLinkFactory.toSummary(link, student.getFullName(),
+                            userLookupService.getUserGender(student.getUserUuid()).orElse(null),
                             managedLearnerAccountService.getSignIn(student.getUserUuid()));
                 })
                 .filter(Objects::nonNull)

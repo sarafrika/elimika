@@ -1,5 +1,6 @@
 package apps.sarafrika.elimika.student.dto;
 
+import apps.sarafrika.elimika.shared.enums.Gender;
 import apps.sarafrika.elimika.student.util.enums.GuardianLinkStatus;
 import apps.sarafrika.elimika.student.util.enums.GuardianRelationshipType;
 import apps.sarafrika.elimika.student.util.enums.GuardianShareScope;
@@ -19,6 +20,9 @@ public record GuardianStudentLinkDTO(
         UUID guardianUserUuid,
         @JsonProperty("student_name")
         String studentName,
+        /** The child's gender from their profile; null when they have not given one. */
+        @JsonProperty("student_gender")
+        Gender studentGender,
         @JsonProperty("guardian_display_name")
         String guardianDisplayName,
         @JsonProperty("relationship_type")

@@ -87,6 +87,7 @@ class GuardianChildIntegrationTest {
                         .content(child("Wanjiru", "Kamau", yearsAgo(9), "GUARDIAN")))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.student_name").value("Wanjiru Kamau"))
+                .andExpect(jsonPath("$.data.student_gender").value("MALE"))
                 .andExpect(jsonPath("$.data.guardian_user_uuid").value(parentUserUuid.toString()))
                 .andExpect(jsonPath("$.data.relationship_type").value("GUARDIAN"))
                 .andExpect(jsonPath("$.data.share_scope").value("FULL"))
@@ -103,7 +104,8 @@ class GuardianChildIntegrationTest {
 
         mockMvc.perform(get("/api/v1/guardians/me/students").with(parent()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data[0].student_name").value("Wanjiru Kamau"));
+                .andExpect(jsonPath("$.data[0].student_name").value("Wanjiru Kamau"))
+                .andExpect(jsonPath("$.data[0].student_gender").value("MALE"));
     }
 
     @Test

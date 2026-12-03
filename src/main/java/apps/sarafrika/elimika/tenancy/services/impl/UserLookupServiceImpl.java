@@ -1,5 +1,6 @@
 package apps.sarafrika.elimika.tenancy.services.impl;
 
+import apps.sarafrika.elimika.shared.enums.Gender;
 import apps.sarafrika.elimika.shared.utils.enums.DomainApprovalStatus;
 import apps.sarafrika.elimika.shared.utils.enums.UserDomain;
 import apps.sarafrika.elimika.tenancy.entity.User;
@@ -65,6 +66,11 @@ public class UserLookupServiceImpl implements UserLookupService {
     @Override
     public Optional<String> getUserPhoneNumber(UUID userUuid) {
         return userRepository.findByUuid(userUuid).map(User::getPhoneNumber);
+    }
+
+    @Override
+    public Optional<Gender> getUserGender(UUID userUuid) {
+        return userRepository.findByUuid(userUuid).map(User::getGender);
     }
 
     @Override

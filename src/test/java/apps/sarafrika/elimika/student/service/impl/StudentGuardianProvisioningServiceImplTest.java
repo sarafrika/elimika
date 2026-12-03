@@ -335,7 +335,7 @@ class StudentGuardianProvisioningServiceImplTest {
     }
 
     private GuardianStudentLinkDTO linkDto(UUID linkUuid, UUID guardianUser) {
-        return new GuardianStudentLinkDTO(linkUuid, student.getUuid(), guardianUser, "Sam Doe", "Mary Doe",
+        return new GuardianStudentLinkDTO(linkUuid, student.getUuid(), guardianUser, "Sam Doe", null, "Mary Doe",
                 GuardianRelationshipType.PARENT, GuardianShareScope.FULL, GuardianLinkStatus.ACTIVE, true,
                 LocalDateTime.now(ZoneOffset.UTC), null, null);
     }

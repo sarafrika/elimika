@@ -1,5 +1,6 @@
 package apps.sarafrika.elimika.tenancy.spi;
 
+import apps.sarafrika.elimika.shared.enums.Gender;
 import apps.sarafrika.elimika.shared.utils.enums.UserDomain;
 
 import java.time.LocalDate;
@@ -56,6 +57,11 @@ public interface UserLookupService {
 
     /** The phone number on the user's profile, as entered. */
     default Optional<String> getUserPhoneNumber(UUID userUuid) {
+        return Optional.empty();
+    }
+
+    /** The gender on the user's profile, if they gave one. */
+    default Optional<Gender> getUserGender(UUID userUuid) {
         return Optional.empty();
     }
 

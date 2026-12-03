@@ -270,7 +270,8 @@ public class StudentGuardianProvisioningServiceImpl implements StudentGuardianPr
         GuardianStudentLinkDTO link = linkRepository
                 .findByStudentUuidAndGuardianUserUuidAndStatusIn(student.getUuid(), guardianUserUuid,
                         EnumSet.of(GuardianLinkStatus.ACTIVE))
-                .map(active -> StudentGuardianLinkFactory.toDTO(active, studentName(student), contact.getGuardianName()))
+                .map(active -> StudentGuardianLinkFactory.toDTO(active, studentName(student),
+                        userLookupService.getUserGender(student.getUserUuid()).orElse(null), contact.getGuardianName()))
                 .orElseGet(() -> guardianAccessService.createOrUpdateLink(new GuardianStudentLinkRequest(
                         student.getUuid(),
                         guardianUserUuid,

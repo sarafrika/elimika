@@ -1,5 +1,6 @@
 package apps.sarafrika.elimika.student.factory;
 
+import apps.sarafrika.elimika.shared.enums.Gender;
 import apps.sarafrika.elimika.student.dto.GuardianStudentLinkDTO;
 import apps.sarafrika.elimika.student.dto.GuardianStudentSummaryDTO;
 import apps.sarafrika.elimika.student.model.StudentGuardianLink;
@@ -12,12 +13,14 @@ public final class StudentGuardianLinkFactory {
 
     public static GuardianStudentLinkDTO toDTO(StudentGuardianLink link,
                                                String studentName,
+                                               Gender studentGender,
                                                String guardianDisplayName) {
         return new GuardianStudentLinkDTO(
                 link.getUuid(),
                 link.getStudentUuid(),
                 link.getGuardianUserUuid(),
                 studentName,
+                studentGender,
                 guardianDisplayName,
                 link.getRelationshipType(),
                 link.getShareScope(),
@@ -29,11 +32,13 @@ public final class StudentGuardianLinkFactory {
         );
     }
 
-    public static GuardianStudentSummaryDTO toSummary(StudentGuardianLink link, String studentName, LearnerSignIn signIn) {
+    public static GuardianStudentSummaryDTO toSummary(StudentGuardianLink link, String studentName, Gender studentGender,
+                                                      LearnerSignIn signIn) {
         return new GuardianStudentSummaryDTO(
                 link.getUuid(),
                 link.getStudentUuid(),
                 studentName,
+                studentGender,
                 link.getRelationshipType(),
                 link.getShareScope(),
                 link.getStatus(),
