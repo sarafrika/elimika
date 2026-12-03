@@ -1,3 +1,15 @@
+# [2.203.0](https://github.com/sarafrika/elimika/compare/v2.202.0...v2.203.0) (2026-12-03)
+
+
+### Bug Fixes
+
+* **student:** send the child's gender and parent's phone to Keycloak when setting up child sign-in ([#278](https://github.com/sarafrika/elimika/issues/278)) ([dc45e0b](https://github.com/sarafrika/elimika/commit/dc45e0bd82f04d8c582456d2b20df7fa73401574))
+
+
+### Features
+
+* **student:** let guardians reset the password of a child's sign-in they set up ([#277](https://github.com/sarafrika/elimika/issues/277)) ([d9c56f0](https://github.com/sarafrika/elimika/commit/d9c56f0e350f52e9a2cd23444b74109817788fbe))
+
 # [2.202.0](https://github.com/sarafrika/elimika/compare/v2.201.0...v2.202.0) (2026-12-02)
 
 
