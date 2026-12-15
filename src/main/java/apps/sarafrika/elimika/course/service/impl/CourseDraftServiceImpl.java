@@ -55,8 +55,7 @@ import apps.sarafrika.elimika.course.util.enums.PracticeActivityType;
 import apps.sarafrika.elimika.course.util.enums.QuestionType;
 import apps.sarafrika.elimika.course.util.enums.QuizScope;
 import apps.sarafrika.elimika.shared.exceptions.ResourceNotFoundException;
-import apps.sarafrika.elimika.shared.storage.service.MediaStorageService;
-import apps.sarafrika.elimika.shared.storage.util.MediaOwnerType;
+import apps.sarafrika.elimika.shared.storage.util.FileUrlResolver;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -113,7 +112,6 @@ public class CourseDraftServiceImpl implements CourseDraftService {
     private final CourseTrainingRequirementRepository trainingRequirementRepository;
     private final CoursePrerequisiteRepository prerequisiteRepository;
     private final CourseSkillRepository courseSkillRepository;
-    private final MediaStorageService mediaStorageService;
     private final AssessmentRubricRepository assessmentRubricRepository;
     private final RubricCriteriaRepository rubricCriteriaRepository;
     private final RubricScoringLevelRepository rubricScoringLevelRepository;
@@ -201,18 +199,10 @@ public class CourseDraftServiceImpl implements CourseDraftService {
         copy.setStatus(ContentStatus.DRAFT);
         copy.setActive(false);
         copy.setAdminApproved(false);
-        // Media is re-attached below as files the copy owns, once it has a uuid to own them by.
+        // Media stays with the source; the creator uploads fresh media for the copy.
         copy.setThumbnailUrl(null);
         copy.setBannerUrl(null);
         copy.setIntroVideoUrl(null);
-        copy = courseRepository.save(copy);
-
-        copy.setThumbnailUrl(mediaStorageService.copy(
-                source.getThumbnailUrl(), MediaOwnerType.COURSE_THUMBNAIL, copy.getUuid()));
-        copy.setBannerUrl(mediaStorageService.copy(
-                source.getBannerUrl(), MediaOwnerType.COURSE_BANNER, copy.getUuid()));
-        copy.setIntroVideoUrl(mediaStorageService.copy(
-                source.getIntroVideoUrl(), MediaOwnerType.COURSE_INTRO_VIDEO, copy.getUuid()));
         copy = courseRepository.save(copy);
 
         cloneCategories(source.getUuid(), copy.getUuid());
@@ -267,8 +257,9 @@ public class CourseDraftServiceImpl implements CourseDraftService {
     /**
      * {@code DRAFT} builds a shadow edit: every row links back to its source so promotion can
      * update the live rows in place, and files are shared because the draft replaces the live tree.
-     * {@code COPY} builds an independent course: no source links, its own copies of every stored
-     * file, no class-specific rows, and lessons removed from the source left behind.
+     * {@code COPY} builds an independent course: no source links, no stored files (media, uploaded
+     * lesson files, assignment attachments), no class-specific rows, and lessons removed from the
+     * source left behind.
      */
     private enum CloneMode { DRAFT, COPY }
 
@@ -315,14 +306,16 @@ public class CourseDraftServiceImpl implements CourseDraftService {
 
     private void cloneLessonContent(UUID liveLessonUuid, UUID draftLessonUuid, CloneMode mode) {
         for (LessonContent liveContent : lessonContentRepository.findByLessonUuidOrderByDisplayOrderAsc(liveLessonUuid)) {
+            // A copy never shares stored files with its source: deleting either side would delete the file.
+            // Text and external links are copied; uploaded files are left for the creator to re-upload.
+            if (mode == CloneMode.COPY && FileUrlResolver.toKey(liveContent.getFileUrl()) != null) {
+                continue;
+            }
             LessonContent copy = new LessonContent();
             copyContentFields(liveContent, copy);
             copy.setLessonUuid(draftLessonUuid);
             if (mode == CloneMode.DRAFT) {
                 copy.setSourceContentUuid(liveContent.getUuid());
-            } else {
-                copy.setFileUrl(mediaStorageService.copy(
-                        liveContent.getFileUrl(), MediaOwnerType.LESSON_CONTENT, draftLessonUuid));
             }
             lessonContentRepository.save(copy);
         }
@@ -380,21 +373,15 @@ public class CourseDraftServiceImpl implements CourseDraftService {
             clonedContent.assignments().put(liveAssignment.getUuid(), draftAssignment.getUuid());
 
             // Attachments carry no learner references, so they are copied wholesale and
-            // replaced wholesale on promotion.
+            // replaced wholesale on promotion. They are stored files, so a copy leaves them out.
+            if (mode == CloneMode.COPY) {
+                continue;
+            }
             for (AssignmentAttachment liveAttachment :
                     assignmentAttachmentRepository.findByAssignmentUuid(liveAssignment.getUuid())) {
                 AssignmentAttachment copy = new AssignmentAttachment();
                 copyAttachmentFields(liveAttachment, copy);
                 copy.setAssignmentUuid(draftAssignment.getUuid());
-                if (mode == CloneMode.COPY) {
-                    // Upload stores the same key in both columns; delete prefers stored_filename.
-                    String stored = liveAttachment.getStoredFilename() != null
-                            ? liveAttachment.getStoredFilename() : liveAttachment.getFileUrl();
-                    String copiedKey = mediaStorageService.copy(
-                            stored, MediaOwnerType.ASSIGNMENT_ATTACHMENT, draftAssignment.getUuid());
-                    copy.setStoredFilename(liveAttachment.getStoredFilename() == null ? null : copiedKey);
-                    copy.setFileUrl(copiedKey);
-                }
                 assignmentAttachmentRepository.save(copy);
             }
         }

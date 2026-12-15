@@ -164,14 +164,14 @@ public class CourseController {
                     can start from it instead of re-entering lessons and assessments.
 
                     **Copied:** course details, categories, lessons (as unpublished drafts) with their
-                    content, quizzes, assignments, attachments and practice activities, the assessment
+                    text and link content, quizzes, assignments and practice activities, the assessment
                     structure and line items, requirements, training requirements, prerequisites and
-                    skill tags. Uploaded files are copied, so editing or deleting either course never
-                    affects the other. Rubrics are shared and referenced, not copied.
+                    skill tags. Rubrics are shared and referenced, not copied.
 
-                    **Not copied:** enrollments and learner data, classes and class-specific quizzes,
-                    assignments and line items, approval status, version history, and lessons that were
-                    removed from the source course.
+                    **Not copied:** media and uploaded files (thumbnail, banner, intro video, uploaded
+                    lesson files, assignment attachments) — upload them again on the copy; enrollments
+                    and learner data; classes and class-specific quizzes, assignments and line items;
+                    approval status; version history; and lessons that were removed from the source course.
 
                     The copy is `draft`, inactive and unapproved, and goes through the normal publish and
                     approval flow. Its name defaults to "Copy of <source name>" and it has no course code

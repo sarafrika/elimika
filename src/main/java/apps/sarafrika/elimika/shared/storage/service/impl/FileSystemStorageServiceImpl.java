@@ -163,26 +163,6 @@ public class FileSystemStorageServiceImpl implements StorageService {
         }
     }
 
-    @Override
-    public String copy(String fileName) {
-        Path source = resolveSafely(fileName);
-        if (source == null) {
-            throw new StorageException("Invalid file name: " + fileName);
-        }
-        if (!Files.isRegularFile(source)) {
-            throw new StorageFileNotFoundException("Could not read file: " + fileName);
-        }
-        String name = source.getFileName().toString();
-        String extension = name.contains(".") ? name.substring(name.lastIndexOf('.')) : "";
-        Path target = source.resolveSibling(UUID.randomUUID() + extension);
-        try {
-            Files.copy(source, target);
-        } catch (IOException e) {
-            throw new StorageException("Failed to copy file: " + fileName, e);
-        }
-        return rootLocation.toAbsolutePath().normalize().relativize(target).toString().replace('\\', '/');
-    }
-
     /** Resized variants are public and immutable, so they must go with their original. */
     private void deleteVariants(String key) throws IOException {
         if (key.startsWith(StoragePathUtils.VARIANTS_FOLDER + "/")) {

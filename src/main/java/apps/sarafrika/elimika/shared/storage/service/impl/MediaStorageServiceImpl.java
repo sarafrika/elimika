@@ -1,6 +1,5 @@
 package apps.sarafrika.elimika.shared.storage.service.impl;
 
-import apps.sarafrika.elimika.shared.storage.config.exception.StorageFileNotFoundException;
 import apps.sarafrika.elimika.shared.storage.model.MediaFile;
 import apps.sarafrika.elimika.shared.storage.repository.MediaFileRepository;
 import apps.sarafrika.elimika.shared.storage.service.*;
@@ -74,33 +73,5 @@ public class MediaStorageServiceImpl implements MediaStorageService {
             }
             mediaFileRepository.delete(mediaFile);
         }
-    }
-
-    @Override
-    @Transactional
-    public String copy(String keyOrLegacyUrl, String ownerType, UUID ownerUuid) {
-        String key = FileUrlResolver.toKey(keyOrLegacyUrl);
-        if (key == null) {
-            return keyOrLegacyUrl;
-        }
-        String copyKey;
-        try {
-            copyKey = storageService.copy(key);
-        } catch (StorageFileNotFoundException e) {
-            log.warn("Not copying missing stored file '{}'", key);
-            return null;
-        }
-
-        MediaFile source = mediaFileRepository.findByFileKey(key).orElse(null);
-        MediaFile mediaFile = new MediaFile();
-        mediaFile.setFileKey(copyKey);
-        mediaFile.setOriginalFilename(source == null ? null : source.getOriginalFilename());
-        mediaFile.setSizeBytes(source == null ? null : source.getSizeBytes());
-        mediaFile.setMimeType(storageService.getContentType(copyKey));
-        mediaFile.setOwnerType(ownerType);
-        mediaFile.setOwnerUuid(ownerUuid);
-        mediaFile.setFileExists(true);
-        mediaFileRepository.save(mediaFile);
-        return copyKey;
     }
 }

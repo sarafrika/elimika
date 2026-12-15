@@ -40,10 +40,12 @@ public interface CourseDraftService {
      * creator can start a course from an existing one instead of re-entering it.
      * <p>
      * The copy carries the authoring tree: categories, lessons (as unpublished drafts) with their
-     * content, quizzes, assignments and practice activities, the assessment structure, requirements,
-     * training requirements, prerequisites and skill tags. Stored files are copied so each course
-     * owns its own. Learner data, class-specific quizzes, assignments and line items, approval and
-     * version history are not copied. Rubrics are shared library objects and are referenced, not copied.
+     * text and link content, quizzes, assignments and practice activities, the assessment structure,
+     * requirements, training requirements, prerequisites and skill tags. Stored files are left out —
+     * course media, uploaded lesson files and assignment attachments — because a shared file would be
+     * deleted for both courses when either removes it. Learner data, class-specific quizzes, assignments
+     * and line items, approval and version history are not copied either. Rubrics are shared library
+     * objects and are referenced, not copied.
      *
      * @param sourceCourseUuid a root course (not a shadow draft)
      * @param name             the copy's name

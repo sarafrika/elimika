@@ -1,13 +1,11 @@
 package apps.sarafrika.elimika.course.integration;
 
 import apps.sarafrika.elimika.course.service.CourseDraftService;
-import apps.sarafrika.elimika.shared.storage.service.StorageService;
 import apps.sarafrika.elimika.testsupport.SharedPostgres;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -22,8 +20,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.util.Map;
 import java.util.UUID;
 
@@ -41,9 +37,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @DisplayName("Course duplication (end-to-end)")
 class CourseDuplicateIntegrationTest {
 
-    @TempDir
-    static Path storageRoot;
-
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         SharedPostgres.register(registry);
@@ -57,7 +50,6 @@ class CourseDuplicateIntegrationTest {
         registry.add("encryption.secret-key", () -> "0123456789abcdef0123456789abcdef");
         registry.add("encryption.salt", () -> "0123456789abcdef");
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "none");
-        registry.add("storage.location", () -> storageRoot.toString());
     }
 
     private static final String OWNER = "keycloak-duplicate-owner";
@@ -65,7 +57,6 @@ class CourseDuplicateIntegrationTest {
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JdbcTemplate jdbc;
-    @Autowired private StorageService storageService;
     @Autowired private CourseDraftService courseDraftService;
     @MockitoBean private JwtDecoder jwtDecoder;
 
@@ -75,7 +66,7 @@ class CourseDuplicateIntegrationTest {
     void seed() {
         jdbc.execute("TRUNCATE course_prerequisites, course_pending_edits, course_version_snapshots, "
                 + "course_assessment_line_items, course_assessments, quizzes, lesson_contents, lessons, "
-                + "course_requirements, courses, course_creators, user_domain_mapping, users, media_files "
+                + "course_requirements, courses, course_creators, user_domain_mapping, users "
                 + "RESTART IDENTITY CASCADE");
         UUID ownerUser = user(OWNER);
         grantDomain(ownerUser, "course_creator");
@@ -86,14 +77,16 @@ class CourseDuplicateIntegrationTest {
     }
 
     @Test
-    @DisplayName("the copy is a new draft with its own authoring tree and its own files")
+    @DisplayName("the copy is a new draft with its own authoring tree and no stored files")
     void copiesTheAuthoringTree() throws Exception {
         UUID source = course(ownerCreator, "published", true, "Introduction to Piano");
-        jdbc.update("UPDATE courses SET course_code = 'PIANO-101' WHERE uuid = ?", source);
+        jdbc.update("UPDATE courses SET course_code = 'PIANO-101', thumbnail_url = 'course_thumbnails/piano.jpg' "
+                + "WHERE uuid = ?", source);
         UUID lesson = lesson(source, 1, "published", true);
         lesson(source, 2, "published", false); // removed from the course; must not be copied
-        storageService.write("course_materials/" + source + "/notes.pdf", "notes".getBytes(StandardCharsets.UTF_8));
-        UUID content = content(lesson, "course_materials/" + source + "/notes.pdf");
+        UUID uploaded = content(lesson, 1, "course_materials/" + source + "/notes.pdf");
+        content(lesson, 2, "https://www.youtube.com/watch?v=piano");
+        content(lesson, 3, null);
         UUID templateQuiz = quiz(lesson, "COURSE_TEMPLATE");
         quiz(lesson, "CLASS_CLONE");
         UUID assessment = assessment(source);
@@ -111,8 +104,9 @@ class CourseDuplicateIntegrationTest {
         UUID copy = UUID.fromString(JsonPath.read(response, "$.data.uuid"));
 
         Map<String, Object> copyRow = jdbc.queryForMap(
-                "SELECT course_code, parent_course_uuid, active FROM courses WHERE uuid = ?", copy);
+                "SELECT course_code, parent_course_uuid, active, thumbnail_url FROM courses WHERE uuid = ?", copy);
         assertThat(copyRow.get("course_code")).isNull();
+        assertThat(copyRow.get("thumbnail_url")).isNull();
         assertThat(copyRow.get("parent_course_uuid")).isNull();
         assertThat(copyRow.get("active")).isEqualTo(false);
 
@@ -124,13 +118,10 @@ class CourseDuplicateIntegrationTest {
         assertThat(copiedLesson.get("source_lesson_uuid")).isNull();
         UUID copiedLessonUuid = (UUID) copiedLesson.get("uuid");
 
-        // The copy owns a separate file, so deleting either side leaves the other intact.
-        String copiedKey = jdbc.queryForObject(
-                "SELECT file_url FROM lesson_contents WHERE lesson_uuid = ?", String.class, copiedLessonUuid);
-        assertThat(copiedKey).isNotEqualTo("course_materials/" + source + "/notes.pdf");
-        assertThat(storageService.exists(copiedKey)).isTrue();
-        assertThat(jdbc.queryForObject("SELECT owner_uuid FROM media_files WHERE file_key = ?", UUID.class, copiedKey))
-                .isEqualTo(copiedLessonUuid);
+        // The uploaded file is left out; the external link and the text item are copied.
+        assertThat(jdbc.queryForList("SELECT file_url FROM lesson_contents WHERE lesson_uuid = ? ORDER BY display_order",
+                String.class, copiedLessonUuid))
+                .containsExactly("https://www.youtube.com/watch?v=piano", null);
 
         // Only the course template quiz is copied, and the line item follows it to the copy.
         UUID copiedQuiz = jdbc.queryForObject("SELECT uuid FROM quizzes WHERE lesson_uuid = ?", UUID.class, copiedLessonUuid);
@@ -142,9 +133,10 @@ class CourseDuplicateIntegrationTest {
 
         // The source is untouched.
         assertThat(count("lessons", source)).isEqualTo(2);
-        assertThat(jdbc.queryForObject("SELECT file_url FROM lesson_contents WHERE uuid = ?", String.class, content))
+        assertThat(jdbc.queryForObject("SELECT file_url FROM lesson_contents WHERE uuid = ?", String.class, uploaded))
                 .isEqualTo("course_materials/" + source + "/notes.pdf");
-        assertThat(storageService.exists("course_materials/" + source + "/notes.pdf")).isTrue();
+        assertThat(jdbc.queryForObject("SELECT thumbnail_url FROM courses WHERE uuid = ?", String.class, source))
+                .isEqualTo("course_thumbnails/piano.jpg");
     }
 
     @Test
@@ -228,11 +220,11 @@ class CourseDuplicateIntegrationTest {
         return uuid;
     }
 
-    private UUID content(UUID lesson, String fileKey) {
+    private UUID content(UUID lesson, int order, String fileUrl) {
         UUID uuid = UUID.randomUUID();
-        jdbc.update("INSERT INTO lesson_contents (uuid, lesson_uuid, content_type_uuid, title, file_url, display_order, "
-                + "is_required, created_by) VALUES (?, ?, ?, 'Notes', ?, 1, true, 'test')",
-                uuid, lesson, contentType(), fileKey);
+        jdbc.update("INSERT INTO lesson_contents (uuid, lesson_uuid, content_type_uuid, title, content_text, file_url, "
+                + "display_order, is_required, created_by) VALUES (?, ?, ?, 'Notes', 'Practise slowly', ?, ?, true, 'test')",
+                uuid, lesson, contentType(), fileUrl, order);
         return uuid;
     }
 

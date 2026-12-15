@@ -28,14 +28,4 @@ public interface MediaStorageService {
      * Deletes every registered file belonging to an owner (entity-delete hook).
      */
     void deleteAllForOwner(String ownerType, UUID ownerUuid);
-
-    /**
-     * Copies a stored file and registers the copy under a new owner, so a duplicated entity
-     * owns its file and deleting either side never removes the other's. External URLs and
-     * nulls have nothing to copy and are returned unchanged; a stored file that no longer
-     * exists returns {@code null}.
-     *
-     * @return the value the duplicate should persist
-     */
-    String copy(String keyOrLegacyUrl, String ownerType, UUID ownerUuid);
 }
