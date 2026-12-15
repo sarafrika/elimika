@@ -44,6 +44,16 @@ public interface StorageService {
     void delete(String fileName);
 
     /**
+     * Copies a stored file to a new, uniquely named file in the same folder.
+     *
+     * @param fileName relative storage key (folder/name) of the source
+     * @return the copy's relative storage key
+     * @throws apps.sarafrika.elimika.shared.storage.config.exception.StorageFileNotFoundException
+     *         if the source does not exist
+     */
+    String copy(String fileName);
+
+    /**
      * Lists the relative keys of every regular file under the storage root,
      * excluding the temp folder.
      *

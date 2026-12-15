@@ -10,6 +10,7 @@ import apps.sarafrika.elimika.course.repository.LessonContentRepository;
 import apps.sarafrika.elimika.course.repository.LessonRepository;
 import apps.sarafrika.elimika.course.service.impl.CourseDraftServiceImpl;
 import apps.sarafrika.elimika.course.util.enums.ContentStatus;
+import apps.sarafrika.elimika.shared.storage.service.MediaStorageService;
 import apps.sarafrika.elimika.testsupport.SharedPostgres;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -17,6 +18,7 @@ import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
@@ -71,6 +73,12 @@ class CourseDraftPromotionIntegrationTest {
         @Bean
         ObjectMapper objectMapper() {
             return new JsonMapper();
+        }
+
+        // Only course duplication touches stored files; promotion and restore never do.
+        @Bean
+        MediaStorageService mediaStorageService() {
+            return Mockito.mock(MediaStorageService.class);
         }
 
         @Bean
