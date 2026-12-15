@@ -24,7 +24,8 @@ public record CourseAssessmentLineItemRubricEvaluationDTO(
         @JsonProperty("enrollment_uuid")
         UUID enrollmentUuid,
 
-        @JsonProperty(value = "rubric_uuid", access = JsonProperty.Access.READ_ONLY)
+        @JsonProperty("rubric_uuid")
+        @Schema(description = "Rubric this evaluation marks against. Required on write when the line item has more than one rubric.")
         UUID rubricUuid,
 
         @JsonProperty("status")

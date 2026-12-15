@@ -1,5 +1,7 @@
 package apps.sarafrika.elimika.course.service.impl;
 
+import apps.sarafrika.elimika.course.internal.EffectiveRubrics;
+import apps.sarafrika.elimika.course.repository.AssessmentRubricRepository;
 import apps.sarafrika.elimika.shared.exceptions.ResourceNotFoundException;
 import apps.sarafrika.elimika.shared.utils.GenericSpecificationBuilder;
 import apps.sarafrika.elimika.course.dto.CourseAssessmentDTO;
@@ -31,6 +33,7 @@ public class CourseAssessmentServiceImpl implements CourseAssessmentService {
     private final CourseAssessmentLineItemRepository courseAssessmentLineItemRepository;
     private final GenericSpecificationBuilder<CourseAssessment> specificationBuilder;
     private final CourseGradeBookService courseGradeBookService;
+    private final AssessmentRubricRepository assessmentRubricRepository;
 
     private static final String COURSE_ASSESSMENT_NOT_FOUND_TEMPLATE = "Course assessment with ID %s not found";
 
@@ -43,6 +46,7 @@ public class CourseAssessmentServiceImpl implements CourseAssessmentService {
         }
         validateCourseWeight(courseUuid, null, courseAssessment.getWeightPercentage());
         validateAttendanceConfiguration(courseUuid, null, courseAssessment);
+        EffectiveRubrics.requireValid(courseAssessment.getRubricUuids(), assessmentRubricRepository);
 
         // Set defaults
         if (courseAssessment.getIsRequired() == null) {
@@ -86,6 +90,7 @@ public class CourseAssessmentServiceImpl implements CourseAssessmentService {
         validateCourseWeight(courseUuid, uuid, existingCourseAssessment.getWeightPercentage());
         validateAttendanceConfiguration(courseUuid, uuid, existingCourseAssessment);
         validateAggregationConfiguration(existingCourseAssessment);
+        EffectiveRubrics.requireValid(existingCourseAssessment.getRubricUuids(), assessmentRubricRepository);
 
         CourseAssessment updatedCourseAssessment = courseAssessmentRepository.save(existingCourseAssessment);
         courseGradeBookService.recalculateCourseAssessment(courseUuid, uuid);
@@ -129,8 +134,8 @@ public class CourseAssessmentServiceImpl implements CourseAssessmentService {
         if (dto.aggregationStrategy() != null) {
             existingCourseAssessment.setAggregationStrategy(dto.aggregationStrategy());
         }
-        if (dto.rubricUuid() != null) {
-            existingCourseAssessment.setRubricUuid(dto.rubricUuid());
+        if (dto.requestedRubricUuids() != null) {
+            existingCourseAssessment.setRubricUuids(dto.requestedRubricUuids());
         }
         if (dto.syncClassAttendance() != null) {
             existingCourseAssessment.setSyncClassAttendance(dto.syncClassAttendance());

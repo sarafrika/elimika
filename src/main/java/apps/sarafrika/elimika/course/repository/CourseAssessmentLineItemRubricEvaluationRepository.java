@@ -14,7 +14,11 @@ public interface CourseAssessmentLineItemRubricEvaluationRepository extends JpaR
 
     Optional<CourseAssessmentLineItemRubricEvaluation> findByUuid(UUID uuid);
 
-    Optional<CourseAssessmentLineItemRubricEvaluation> findByLineItemUuidAndEnrollmentUuid(UUID lineItemUuid, UUID enrollmentUuid);
+    Optional<CourseAssessmentLineItemRubricEvaluation> findByLineItemUuidAndEnrollmentUuidAndRubricUuid(
+            UUID lineItemUuid, UUID enrollmentUuid, UUID rubricUuid);
+
+    /** One evaluation per rubric the learner's work is marked against. */
+    List<CourseAssessmentLineItemRubricEvaluation> findByLineItemUuidAndEnrollmentUuid(UUID lineItemUuid, UUID enrollmentUuid);
 
     List<CourseAssessmentLineItemRubricEvaluation> findByEnrollmentUuidAndLineItemUuidIn(UUID enrollmentUuid, Collection<UUID> lineItemUuids);
 }

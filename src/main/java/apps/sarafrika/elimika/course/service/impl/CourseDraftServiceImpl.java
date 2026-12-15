@@ -1161,7 +1161,7 @@ public class CourseDraftServiceImpl implements CourseDraftService {
             if (perLesson != null) {
                 assessment.setPerLesson(perLesson);
             }
-            assessment.setRubricUuid(uuid(node, "rubric_uuid"));
+            assessment.setRubricUuids(rubricUuids(node));
             assessment.setActive(bool(node, "active"));
             CourseAssessment saved = assessmentRepository.save(assessment);
 
@@ -1180,7 +1180,7 @@ public class CourseDraftServiceImpl implements CourseDraftService {
                 String dueAt = text(itemNode, "due_at");
                 item.setDueAt(dueAt == null ? null : LocalDateTime.parse(dueAt));
                 item.setDisplayOrder(integer(itemNode, "display_order"));
-                item.setRubricUuid(uuid(itemNode, "rubric_uuid"));
+                item.setRubricUuids(rubricUuids(itemNode));
                 item.setActive(bool(itemNode, "active"));
                 lineItemRepository.save(item);
             }
@@ -1307,6 +1307,22 @@ public class CourseDraftServiceImpl implements CourseDraftService {
         return parseUuid(text(node, field));
     }
 
+    /** A holder's rubrics; snapshots taken before several rubrics were allowed carry a single {@code rubric_uuid}. */
+    private static List<UUID> rubricUuids(JsonNode node) {
+        if (!node.has("rubric_uuids")) {
+            UUID legacy = uuid(node, "rubric_uuid");
+            return legacy == null ? List.of() : List.of(legacy);
+        }
+        List<UUID> rubricUuids = new ArrayList<>();
+        for (JsonNode element : node.path("rubric_uuids")) {
+            UUID rubricUuid = parseUuid(text(element));
+            if (rubricUuid != null && !rubricUuids.contains(rubricUuid)) {
+                rubricUuids.add(rubricUuid);
+            }
+        }
+        return rubricUuids;
+    }
+
     private static UUID parseUuid(String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
@@ -1384,8 +1400,11 @@ public class CourseDraftServiceImpl implements CourseDraftService {
             an.put("sync_class_attendance", assessment.getSyncClassAttendance());
             an.put("is_required", assessment.getIsRequired());
             an.put("per_lesson", assessment.getPerLesson());
-            an.put("rubric_uuid", str(assessment.getRubricUuid()));
-            note(referencedRubrics, assessment.getRubricUuid());
+            ArrayNode assessmentRubrics = an.putArray("rubric_uuids");
+            assessment.getRubricUuids().forEach(rubricUuid -> {
+                assessmentRubrics.add(rubricUuid.toString());
+                note(referencedRubrics, rubricUuid);
+            });
             an.put("active", assessment.getActive());
             ArrayNode items = an.putArray("line_items");
             for (CourseAssessmentLineItem item :
@@ -1403,8 +1422,11 @@ public class CourseDraftServiceImpl implements CourseDraftService {
                 inode.put("weight_percentage", dec(item.getWeightPercentage()));
                 inode.put("due_at", item.getDueAt() == null ? null : item.getDueAt().toString());
                 inode.put("display_order", item.getDisplayOrder());
-                inode.put("rubric_uuid", str(item.getRubricUuid()));
-                note(referencedRubrics, item.getRubricUuid());
+                ArrayNode itemRubrics = inode.putArray("rubric_uuids");
+                item.getRubricUuids().forEach(rubricUuid -> {
+                    itemRubrics.add(rubricUuid.toString());
+                    note(referencedRubrics, rubricUuid);
+                });
                 inode.put("active", item.getActive());
             }
         }
@@ -1983,7 +2005,7 @@ public class CourseDraftServiceImpl implements CourseDraftService {
         to.setDescription(from.getDescription());
         to.setWeightPercentage(from.getWeightPercentage());
         to.setAggregationStrategy(from.getAggregationStrategy());
-        to.setRubricUuid(from.getRubricUuid());
+        to.setRubricUuids(from.getRubricUuids());
         to.setSyncClassAttendance(from.getSyncClassAttendance());
         to.setIsRequired(from.getIsRequired());
         to.setPerLesson(from.getPerLesson());
@@ -1998,7 +2020,7 @@ public class CourseDraftServiceImpl implements CourseDraftService {
         to.setAssignmentUuid(contentIds.assignment(from.getAssignmentUuid()));
         to.setQuizUuid(contentIds.quiz(from.getQuizUuid()));
         to.setLessonUuid(contentIds.lesson(from.getLessonUuid()));
-        to.setRubricUuid(from.getRubricUuid());
+        to.setRubricUuids(from.getRubricUuids());
         to.setScheduledInstanceUuid(from.getScheduledInstanceUuid());
         to.setMaxScore(from.getMaxScore());
         to.setWeightPercentage(from.getWeightPercentage());

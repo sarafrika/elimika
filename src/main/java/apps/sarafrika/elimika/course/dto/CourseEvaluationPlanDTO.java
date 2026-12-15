@@ -30,7 +30,8 @@ public record CourseEvaluationPlanDTO(
             @JsonProperty("assessment_type") String assessmentType,
             @JsonProperty("weight_percentage") BigDecimal weightPercentage,
             @JsonProperty("rubric_uuid") UUID rubricUuid,
-            @JsonProperty("sync_class_attendance") Boolean syncClassAttendance
+            @JsonProperty("sync_class_attendance") Boolean syncClassAttendance,
+            @JsonProperty("rubric_uuids") List<UUID> rubricUuids
     ) {
     }
 

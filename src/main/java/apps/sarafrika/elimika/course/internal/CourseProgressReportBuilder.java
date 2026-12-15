@@ -21,7 +21,6 @@ import apps.sarafrika.elimika.course.repository.CourseEnrollmentRepository;
 import apps.sarafrika.elimika.course.repository.CourseRepository;
 import apps.sarafrika.elimika.course.repository.LessonRepository;
 import apps.sarafrika.elimika.course.service.CourseGradeBookService;
-import apps.sarafrika.elimika.course.util.enums.CourseAssessmentLineItemRubricEvaluationStatus;
 import apps.sarafrika.elimika.shared.exceptions.ResourceNotFoundException;
 import apps.sarafrika.elimika.shared.spi.enrollment.EnrollmentLookupService;
 import apps.sarafrika.elimika.shared.spi.enrollment.EnrollmentLookupService.LearnerSessionSnapshot;
@@ -78,9 +77,10 @@ public class CourseProgressReportBuilder {
         Map<UUID, CourseAssessmentLineItemScore> scores = itemUuids.isEmpty() ? Map.of()
                 : lineItemScoreRepository.findByEnrollmentUuidAndLineItemUuidIn(enrollmentUuid, itemUuids).stream()
                 .collect(Collectors.toMap(CourseAssessmentLineItemScore::getLineItemUuid, Function.identity()));
-        Map<UUID, CourseAssessmentLineItemRubricEvaluation> evaluations = itemUuids.isEmpty() ? Map.of()
+        // Items marked against several rubrics have one evaluation per rubric.
+        Map<UUID, List<CourseAssessmentLineItemRubricEvaluation>> evaluations = itemUuids.isEmpty() ? Map.of()
                 : rubricEvaluationRepository.findByEnrollmentUuidAndLineItemUuidIn(enrollmentUuid, itemUuids).stream()
-                .collect(Collectors.toMap(CourseAssessmentLineItemRubricEvaluation::getLineItemUuid, Function.identity()));
+                .collect(Collectors.groupingBy(CourseAssessmentLineItemRubricEvaluation::getLineItemUuid));
         Map<UUID, List<CourseAssessmentLineItem>> itemsByLesson = lessonItems.stream()
                 .collect(Collectors.groupingBy(CourseAssessmentLineItem::getLessonUuid));
         // The latest session for each lesson carries what was taught and the learner's attendance.
@@ -115,13 +115,13 @@ public class CourseProgressReportBuilder {
             List<CourseAssessmentLineItem> items,
             Map<UUID, CourseAssessment> assessments,
             Map<UUID, CourseAssessmentLineItemScore> scores,
-            Map<UUID, CourseAssessmentLineItemRubricEvaluation> evaluations,
+            Map<UUID, List<CourseAssessmentLineItemRubricEvaluation>> evaluations,
             UUID enrollmentUuid
     ) {
         List<CourseProgressReportDTO.MarkDTO> marks = items.stream()
                 .sorted(Comparator.comparing(CourseAssessmentLineItem::getDisplayOrder, Comparator.nullsLast(Integer::compareTo)))
                 .map(item -> mark(item, assessments.get(item.getCourseAssessmentUuid()), scores.get(item.getUuid()),
-                        evaluations.get(item.getUuid()), enrollmentUuid))
+                        evaluations.getOrDefault(item.getUuid(), List.of()), enrollmentUuid))
                 .toList();
         List<String> assignments = assignmentRepository.findByLessonUuid(lesson.getUuid()).stream()
                 .map(Assignment::getTitle)
@@ -145,13 +145,13 @@ public class CourseProgressReportBuilder {
             CourseAssessmentLineItem item,
             CourseAssessment assessment,
             CourseAssessmentLineItemScore score,
-            CourseAssessmentLineItemRubricEvaluation evaluation,
+            List<CourseAssessmentLineItemRubricEvaluation> evaluations,
             UUID enrollmentUuid
     ) {
         String component = assessment != null ? assessment.getTitle() : item.getTitle();
         int revisionCount = revisionRepository.findLatestRevisionNumber(item.getUuid(), enrollmentUuid);
-        boolean draft = evaluation != null && evaluation.getStatus() == CourseAssessmentLineItemRubricEvaluationStatus.PENDING
-                && (score == null || score.getScore() == null);
+        // Ungraded work with any rubric evaluation started is still being marked.
+        boolean draft = !evaluations.isEmpty() && (score == null || score.getScore() == null);
         if (score == null || score.getScore() == null) {
             return new CourseProgressReportDTO.MarkDTO(item.getUuid(), component, draft ? "draft" : "ungraded",
                     null, item.getMaxScore(), null, List.of(), revisionCount, null);

@@ -22,6 +22,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -113,11 +114,12 @@ public class CourseResultService {
         if (requiredAssessments.isEmpty()) {
             return new GradingProgress(0, 0, true);
         }
-        List<UUID> requiredItems = lineItemRepository.findByCourseAssessmentUuidInOrderByDisplayOrderAscCreatedDateAsc(requiredAssessments)
+        List<CourseAssessmentLineItem> requiredLineItems = lineItemRepository
+                .findByCourseAssessmentUuidInOrderByDisplayOrderAscCreatedDateAsc(requiredAssessments)
                 .stream()
                 .filter(item -> !Boolean.FALSE.equals(item.getActive()))
-                .map(CourseAssessmentLineItem::getUuid)
                 .toList();
+        List<UUID> requiredItems = requiredLineItems.stream().map(CourseAssessmentLineItem::getUuid).toList();
         if (requiredItems.isEmpty()) {
             return new GradingProgress(0, 0, false);
         }
@@ -126,9 +128,20 @@ public class CourseResultService {
                 .filter(score -> score.getPercentage() != null || Boolean.TRUE.equals(score.getExcused()))
                 .map(CourseAssessmentLineItemScore::getLineItemUuid)
                 .collect(Collectors.toSet());
-        rubricEvaluationRepository.findByEnrollmentUuidAndLineItemUuidIn(enrollmentUuid, requiredItems).stream()
+        // A rubric-marked item is graded once every one of its rubrics has a completed evaluation.
+        Map<UUID, Set<UUID>> completedRubrics = rubricEvaluationRepository
+                .findByEnrollmentUuidAndLineItemUuidIn(enrollmentUuid, requiredItems).stream()
                 .filter(evaluation -> evaluation.getStatus() == CourseAssessmentLineItemRubricEvaluationStatus.COMPLETED)
-                .map(CourseAssessmentLineItemRubricEvaluation::getLineItemUuid)
+                .collect(Collectors.groupingBy(CourseAssessmentLineItemRubricEvaluation::getLineItemUuid,
+                        Collectors.mapping(CourseAssessmentLineItemRubricEvaluation::getRubricUuid, Collectors.toSet())));
+        Map<UUID, CourseAssessment> assessmentsByUuid = activeAssessments.stream()
+                .collect(Collectors.toMap(CourseAssessment::getUuid, assessment -> assessment));
+        requiredLineItems.stream()
+                .filter(item -> {
+                    List<UUID> rubrics = EffectiveRubrics.of(assessmentsByUuid.get(item.getCourseAssessmentUuid()), item);
+                    return !rubrics.isEmpty() && completedRubrics.getOrDefault(item.getUuid(), Set.of()).containsAll(rubrics);
+                })
+                .map(CourseAssessmentLineItem::getUuid)
                 .forEach(graded::add);
         graded.retainAll(requiredItems);
         return new GradingProgress(graded.size(), requiredItems.size(), graded.size() == requiredItems.size());

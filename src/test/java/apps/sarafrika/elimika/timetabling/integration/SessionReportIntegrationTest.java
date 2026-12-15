@@ -115,8 +115,8 @@ class SessionReportIntegrationTest {
             }
         }
         assessmentUuid = uuidInsert("INSERT INTO course_assessments (uuid, course_uuid, assessment_type, title, weight_percentage, "
-                + "aggregation_strategy, rubric_uuid, is_required, active, per_lesson, sync_class_attendance, created_by) "
-                + "VALUES (?, ?, 'performance', 'Lesson performance', 100, 'points_sum', ?, true, true, true, false, 'test')",
+                + "aggregation_strategy, rubric_uuids, is_required, active, per_lesson, sync_class_attendance, created_by) "
+                + "VALUES (?, ?, 'performance', 'Lesson performance', 100, 'points_sum', ARRAY[CAST(? AS uuid)], true, true, true, false, 'test')",
                 courseUuid, rubric);
         lineItemUuid = uuidInsert("INSERT INTO course_assessment_line_items (uuid, course_assessment_uuid, title, lesson_uuid, item_type, "
                 + "max_score, display_order, active, created_by) VALUES (?, ?, 'Class 1', ?, 'performance', 30, 1, true, 'test')",

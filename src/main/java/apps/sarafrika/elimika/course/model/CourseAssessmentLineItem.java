@@ -11,9 +11,13 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 @Getter
@@ -46,8 +50,10 @@ public class CourseAssessmentLineItem extends BaseEntity {
     @Column(name = "quiz_uuid")
     private UUID quizUuid;
 
-    @Column(name = "rubric_uuid")
-    private UUID rubricUuid;
+    /** Rubrics replacing the component's for this item, in marking order; empty inherits the component's. Never null. */
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    @Column(name = "rubric_uuids")
+    private List<UUID> rubricUuids = new ArrayList<>();
 
     @Column(name = "scheduled_instance_uuid")
     private UUID scheduledInstanceUuid;
@@ -73,4 +79,8 @@ public class CourseAssessmentLineItem extends BaseEntity {
      */
     @Column(name = "source_line_item_uuid")
     private UUID sourceLineItemUuid;
+
+    public void setRubricUuids(List<UUID> rubricUuids) {
+        this.rubricUuids = rubricUuids == null ? new ArrayList<>() : new ArrayList<>(rubricUuids);
+    }
 }

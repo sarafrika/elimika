@@ -312,7 +312,7 @@ class CourseGradeBookServiceImplTest {
         UUID rubricUuid = UUID.randomUUID();
 
         CourseAssessment assessment = assessment(courseUuid, assessmentUuid, "100.00", CourseAssessmentAggregationStrategy.POINTS_SUM);
-        assessment.setRubricUuid(rubricUuid);
+        assessment.setRubricUuids(List.of(rubricUuid));
         CourseEnrollment enrollment = enrollment(courseUuid, enrollmentUuid);
         CourseAssessmentLineItem lineItem = assignmentLineItem(assessmentUuid, lineItemUuid, assignmentUuid, "50.00");
 
@@ -374,6 +374,7 @@ class CourseGradeBookServiceImplTest {
                 null,
                 null,
                 null,
+                null,
                 null
         );
 
@@ -425,6 +426,7 @@ class CourseGradeBookServiceImplTest {
                 null,
                 null,
                 true,
+                null,
                 null,
                 null,
                 null,
@@ -564,7 +566,7 @@ class CourseGradeBookServiceImplTest {
 
         CourseAssessment assessment = assessment(courseUuid, assessmentUuid, "100.00", CourseAssessmentAggregationStrategy.POINTS_SUM);
         assessment.setSyncClassAttendance(true);
-        assessment.setRubricUuid(rubricUuid);
+        assessment.setRubricUuids(List.of(rubricUuid));
         CourseEnrollment enrollment = enrollment(courseUuid, enrollmentUuid);
 
         AssessmentRubric rubric = rubric(rubricUuid, "10.00");
@@ -641,7 +643,7 @@ class CourseGradeBookServiceImplTest {
         CourseEnrollment enrollment = enrollment(courseUuid, enrollmentUuid);
         CourseAssessmentLineItem lineItem = manualLineItem(assessmentUuid, lineItemUuid, "Attendance rubric item", null);
         lineItem.setItemType(CourseAssessmentLineItemType.ATTENDANCE);
-        lineItem.setRubricUuid(rubricUuid);
+        lineItem.setRubricUuids(List.of(rubricUuid));
         lineItem.setMaxScore(new BigDecimal("10.00"));
 
         AssessmentRubric rubric = rubric(rubricUuid, "10.00");
@@ -770,7 +772,7 @@ class CourseGradeBookServiceImplTest {
         UUID enrollmentUuid = UUID.randomUUID();
 
         CourseAssessment assessment = assessment(courseUuid, assessmentUuid, "100.00", CourseAssessmentAggregationStrategy.POINTS_SUM);
-        assessment.setRubricUuid(UUID.randomUUID());
+        assessment.setRubricUuids(List.of(UUID.randomUUID()));
         CourseAssessmentLineItem lineItem = manualLineItem(assessmentUuid, lineItemUuid, "Recital", null);
 
         when(courseAssessmentRepository.findByUuidAndCourseUuid(assessmentUuid, courseUuid))
@@ -782,7 +784,7 @@ class CourseGradeBookServiceImplTest {
         when(courseEnrollmentRepository.findByUuidAndCourseUuid(enrollmentUuid, courseUuid))
                 .thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.getLineItemRubricEvaluation(courseUuid, assessmentUuid, lineItemUuid, enrollmentUuid))
+        assertThatThrownBy(() -> service.getLineItemRubricEvaluation(courseUuid, assessmentUuid, lineItemUuid, enrollmentUuid, null))
                 .isInstanceOf(ResourceNotFoundException.class)
                 .hasMessageContaining(enrollmentUuid.toString());
     }
@@ -903,10 +905,15 @@ class CourseGradeBookServiceImplTest {
             Map<String, CourseAssessmentLineItemRubricEvaluation> evaluations,
             Map<UUID, List<CourseAssessmentLineItemRubricEvaluationRow>> evaluationRows
     ) {
-        lenient().when(rubricEvaluationRepository.findByLineItemUuidAndEnrollmentUuid(any(UUID.class), any(UUID.class)))
+        lenient().when(rubricEvaluationRepository.findByLineItemUuidAndEnrollmentUuidAndRubricUuid(
+                        any(UUID.class), any(UUID.class), any(UUID.class)))
                 .thenAnswer(invocation -> Optional.ofNullable(
                         evaluations.get(evaluationKey(invocation.getArgument(0), invocation.getArgument(1)))
                 ));
+        lenient().when(rubricEvaluationRepository.findByLineItemUuidAndEnrollmentUuid(any(UUID.class), any(UUID.class)))
+                .thenAnswer(invocation -> Optional.ofNullable(
+                        evaluations.get(evaluationKey(invocation.getArgument(0), invocation.getArgument(1)))
+                ).stream().toList());
         lenient().when(rubricEvaluationRepository.save(any(CourseAssessmentLineItemRubricEvaluation.class)))
                 .thenAnswer(invocation -> {
                     CourseAssessmentLineItemRubricEvaluation evaluation = invocation.getArgument(0);

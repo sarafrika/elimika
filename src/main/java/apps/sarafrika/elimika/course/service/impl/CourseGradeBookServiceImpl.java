@@ -15,6 +15,7 @@ import apps.sarafrika.elimika.course.repository.CourseAssessmentGradeRevisionRep
 import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemDTO;
 import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemRubricEvaluationDTO;
 import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemRubricEvaluationRowDTO;
+import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemRubricEvaluationSetDTO;
 import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemScoreDTO;
 import apps.sarafrika.elimika.course.dto.CourseGradeBookDTO;
 import apps.sarafrika.elimika.course.factory.CourseAssessmentFactory;
@@ -26,6 +27,7 @@ import apps.sarafrika.elimika.course.factory.CourseAssessmentScoreFactory;
 import apps.sarafrika.elimika.course.model.AssessmentRubric;
 import apps.sarafrika.elimika.course.model.Assignment;
 import apps.sarafrika.elimika.course.internal.CourseResultService;
+import apps.sarafrika.elimika.course.internal.EffectiveRubrics;
 import apps.sarafrika.elimika.course.model.CourseAssessment;
 import apps.sarafrika.elimika.course.model.CourseAssessmentLineItem;
 import apps.sarafrika.elimika.course.model.CourseAssessmentLineItemRubricEvaluation;
@@ -191,7 +193,7 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         CourseAssessment assessment = getAssessmentOrThrow(courseUuid, assessmentUuid);
         CourseAssessmentLineItem lineItem = getLineItemOrThrow(assessmentUuid, lineItemUuid);
         CourseEnrollment enrollment = getEnrollmentOrThrow(courseUuid, enrollmentUuid);
-        if (resolveEffectiveRubricUuid(assessment, lineItem) != null) {
+        if (!EffectiveRubrics.of(assessment, lineItem).isEmpty()) {
             throw new IllegalArgumentException("This line item is scored with a rubric; record a rubric evaluation instead of a raw score");
         }
         requireLessonOpen(courseUuid, lineItem, enrollment);
@@ -217,18 +219,32 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
             UUID courseUuid,
             UUID assessmentUuid,
             UUID lineItemUuid,
+            UUID enrollmentUuid,
+            UUID rubricUuid
+    ) {
+        CourseAssessment assessment = getAssessmentOrThrow(courseUuid, assessmentUuid);
+        CourseAssessmentLineItem lineItem = getLineItemOrThrow(assessmentUuid, lineItemUuid);
+        getEnrollmentOrThrow(courseUuid, enrollmentUuid);
+
+        UUID evaluatedRubricUuid = resolveEvaluatedRubric(EffectiveRubrics.of(assessment, lineItem), rubricUuid, false);
+        return buildRubricEvaluationDTO(lineItemUuid, enrollmentUuid, evaluatedRubricUuid);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CourseAssessmentLineItemRubricEvaluationSetDTO getLineItemRubricEvaluations(
+            UUID courseUuid,
+            UUID assessmentUuid,
+            UUID lineItemUuid,
             UUID enrollmentUuid
     ) {
         CourseAssessment assessment = getAssessmentOrThrow(courseUuid, assessmentUuid);
         CourseAssessmentLineItem lineItem = getLineItemOrThrow(assessmentUuid, lineItemUuid);
         getEnrollmentOrThrow(courseUuid, enrollmentUuid);
 
-        UUID rubricUuid = resolveEffectiveRubricUuid(assessment, lineItem);
-        if (rubricUuid == null) {
-            throw new IllegalArgumentException("This gradebook line item does not have a rubric configured");
-        }
-
-        return buildRubricEvaluationDTO(lineItemUuid, enrollmentUuid, rubricUuid);
+        List<UUID> rubricUuids = EffectiveRubrics.of(assessment, lineItem);
+        requireRubrics(rubricUuids);
+        return buildRubricEvaluationSetDTO(lineItemUuid, enrollmentUuid, rubricUuids);
     }
 
     @Override
@@ -261,68 +277,47 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         CourseEnrollment enrollment = getEnrollmentOrThrow(courseUuid, enrollmentUuid);
         requireLessonOpen(courseUuid, lineItem, enrollment);
 
-        UUID rubricUuid = resolveEffectiveRubricUuid(assessment, lineItem);
-        if (rubricUuid == null) {
-            throw new IllegalArgumentException("This gradebook line item does not have a rubric configured");
+        List<UUID> rubricUuids = EffectiveRubrics.of(assessment, lineItem);
+        UUID rubricUuid = resolveEvaluatedRubric(rubricUuids, evaluationDTO == null ? null : evaluationDTO.rubricUuid(), true);
+        saveRubricEvaluation(lineItemUuid, enrollmentUuid, rubricUuid, evaluationDTO);
+        settleRubricLineItem(assessment, lineItem, enrollment, rubricUuids);
+
+        return buildRubricEvaluationDTO(lineItemUuid, enrollmentUuid, rubricUuid);
+    }
+
+    @Override
+    public CourseAssessmentLineItemRubricEvaluationSetDTO upsertLineItemRubricEvaluations(
+            UUID courseUuid,
+            UUID assessmentUuid,
+            UUID lineItemUuid,
+            UUID enrollmentUuid,
+            CourseAssessmentLineItemRubricEvaluationSetDTO evaluationSetDTO
+    ) {
+        CourseAssessment assessment = getAssessmentOrThrow(courseUuid, assessmentUuid);
+        CourseAssessmentLineItem lineItem = getLineItemOrThrow(assessmentUuid, lineItemUuid);
+        CourseEnrollment enrollment = getEnrollmentOrThrow(courseUuid, enrollmentUuid);
+        requireLessonOpen(courseUuid, lineItem, enrollment);
+
+        List<UUID> rubricUuids = EffectiveRubrics.of(assessment, lineItem);
+        requireRubrics(rubricUuids);
+        List<CourseAssessmentLineItemRubricEvaluationDTO> evaluations = evaluationSetDTO == null || evaluationSetDTO.evaluations() == null
+                ? List.of()
+                : evaluationSetDTO.evaluations();
+        if (evaluations.isEmpty()) {
+            throw new IllegalArgumentException("At least one rubric evaluation is required");
         }
-
-        AssessmentRubric rubric = getRubricOrThrow(rubricUuid);
-        List<RubricCriteria> criteria = getRubricCriteria(rubricUuid);
-        List<RubricScoringLevel> scoringLevels = getRubricScoringLevels(rubricUuid);
-        if (evaluationDTO != null && evaluationDTO.status() == CourseAssessmentLineItemRubricEvaluationStatus.PENDING) {
-            return saveDraftEvaluation(lineItemUuid, enrollmentUuid, rubricUuid, criteria, scoringLevels, evaluationDTO);
+        Map<UUID, CourseAssessmentLineItemRubricEvaluationDTO> evaluationsByRubric = new LinkedHashMap<>();
+        for (CourseAssessmentLineItemRubricEvaluationDTO evaluation : evaluations) {
+            UUID rubricUuid = resolveEvaluatedRubric(rubricUuids, evaluation.rubricUuid(), true);
+            if (evaluationsByRubric.put(rubricUuid, evaluation) != null) {
+                throw new IllegalArgumentException("Each rubric can be evaluated only once per save");
+            }
         }
-        List<ValidatedRubricSelection> validatedSelections = validateRubricSelections(criteria, scoringLevels, evaluationDTO, true);
+        evaluationsByRubric.forEach((rubricUuid, evaluation) ->
+                saveRubricEvaluation(lineItemUuid, enrollmentUuid, rubricUuid, evaluation));
+        settleRubricLineItem(assessment, lineItem, enrollment, rubricUuids);
 
-        BigDecimal score = validatedSelections.stream()
-                .map(selection -> selection.scoringLevel().getPoints())
-                .filter(Objects::nonNull)
-                .reduce(BigDecimal.ZERO, BigDecimal::add)
-                .setScale(2, RoundingMode.HALF_UP);
-        BigDecimal maxScore = resolveRubricMaxScore(criteria, scoringLevels);
-        BigDecimal percentage = score
-                .divide(maxScore, DIVISION_SCALE, RoundingMode.HALF_UP)
-                .multiply(ONE_HUNDRED)
-                .setScale(2, RoundingMode.HALF_UP);
-
-        CourseAssessmentLineItemRubricEvaluation evaluation = rubricEvaluationRepository
-                .findByLineItemUuidAndEnrollmentUuid(lineItemUuid, enrollmentUuid)
-                .orElseGet(CourseAssessmentLineItemRubricEvaluation::new);
-
-        evaluation.setLineItemUuid(lineItemUuid);
-        evaluation.setEnrollmentUuid(enrollmentUuid);
-        evaluation.setRubricUuid(rubricUuid);
-        evaluation.setStatus(CourseAssessmentLineItemRubricEvaluationStatus.COMPLETED);
-        evaluation.setAttendanceStatus(evaluation.getAttendanceStatus());
-        evaluation.setScore(score);
-        evaluation.setMaxScore(maxScore);
-        evaluation.setPercentage(percentage);
-        evaluation.setComments(evaluationDTO.comments());
-        evaluation.setGradedAt(evaluationDTO.gradedAt() != null ? evaluationDTO.gradedAt() : LocalDateTime.now(ZoneOffset.UTC));
-        evaluation.setGradedByUuid(evaluationDTO.gradedByUuid());
-
-        CourseAssessmentLineItemRubricEvaluation savedEvaluation = rubricEvaluationRepository.save(evaluation);
-        persistEvaluationRows(savedEvaluation.getUuid(), validatedSelections);
-
-        saveLineItemScore(
-                lineItem,
-                enrollmentUuid,
-                score,
-                maxScore,
-                evaluationDTO.comments(),
-                savedEvaluation.getGradedAt(),
-                savedEvaluation.getGradedByUuid(),
-                validatedSelections.stream()
-                        .map(selection -> new CourseAssessmentGradeRevision.Criterion(
-                                selection.criteria().getUuid(), selection.criteria().getComponentName(),
-                                selection.scoringLevel().getUuid(), selection.scoringLevel().getName(),
-                                selection.scoringLevel().getPoints(), selection.comments()))
-                        .toList()
-        );
-        recalculateAssessmentForEnrollment(enrollmentUuid, assessment);
-        recalculateCourseFinalGrade(enrollment.getCourseUuid(), enrollmentUuid);
-
-        return buildRubricEvaluationDTO(savedEvaluation.getLineItemUuid(), savedEvaluation.getEnrollmentUuid(), rubricUuid);
+        return buildRubricEvaluationSetDTO(lineItemUuid, enrollmentUuid, rubricUuids);
     }
 
     @Override
@@ -624,8 +619,8 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
             return;
         }
 
-        UUID effectiveRubricUuid = resolveEffectiveRubricUuid(attendanceAssessment, attendanceLineItem);
-        if (effectiveRubricUuid == null) {
+        List<UUID> effectiveRubricUuids = EffectiveRubrics.of(attendanceAssessment, attendanceLineItem);
+        if (effectiveRubricUuids.isEmpty()) {
             BigDecimal attendanceScore = attendanceStatus == CourseAttendanceStatus.ATTENDED
                     ? ATTENDANCE_PRESENT_SCORE
                     : ATTENDANCE_ABSENT_SCORE;
@@ -648,7 +643,7 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
                 attendanceAssessment,
                 attendanceLineItem,
                 enrollment,
-                effectiveRubricUuid,
+                effectiveRubricUuids,
                 attendanceStatus
         );
     }
@@ -657,35 +652,42 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
             CourseAssessment assessment,
             CourseAssessmentLineItem lineItem,
             CourseEnrollment enrollment,
-            UUID rubricUuid,
+            List<UUID> rubricUuids,
             CourseAttendanceStatus attendanceStatus
     ) {
-        CourseAssessmentLineItemRubricEvaluation evaluation = rubricEvaluationRepository
-                .findByLineItemUuidAndEnrollmentUuid(lineItem.getUuid(), enrollment.getUuid())
-                .orElseGet(CourseAssessmentLineItemRubricEvaluation::new);
+        boolean reopened = false;
+        for (UUID rubricUuid : rubricUuids) {
+            CourseAssessmentLineItemRubricEvaluation evaluation = rubricEvaluationRepository
+                    .findByLineItemUuidAndEnrollmentUuidAndRubricUuid(lineItem.getUuid(), enrollment.getUuid(), rubricUuid)
+                    .orElseGet(CourseAssessmentLineItemRubricEvaluation::new);
 
-        if (evaluation.getStatus() == CourseAssessmentLineItemRubricEvaluationStatus.COMPLETED) {
-            if (evaluation.getAttendanceStatus() != attendanceStatus) {
-                evaluation.setAttendanceStatus(attendanceStatus);
-                rubricEvaluationRepository.save(evaluation);
+            if (evaluation.getStatus() == CourseAssessmentLineItemRubricEvaluationStatus.COMPLETED) {
+                if (evaluation.getAttendanceStatus() != attendanceStatus) {
+                    evaluation.setAttendanceStatus(attendanceStatus);
+                    rubricEvaluationRepository.save(evaluation);
+                }
+                continue;
             }
+
+            evaluation.setLineItemUuid(lineItem.getUuid());
+            evaluation.setEnrollmentUuid(enrollment.getUuid());
+            evaluation.setRubricUuid(rubricUuid);
+            evaluation.setStatus(CourseAssessmentLineItemRubricEvaluationStatus.PENDING);
+            evaluation.setAttendanceStatus(attendanceStatus);
+            evaluation.setScore(null);
+            evaluation.setMaxScore(null);
+            evaluation.setPercentage(null);
+            if (evaluation.getComments() == null || evaluation.getComments().isBlank()) {
+                evaluation.setComments("Attendance recorded; rubric evaluation pending");
+            }
+            evaluation.setGradedAt(null);
+            evaluation.setGradedByUuid(null);
+            rubricEvaluationRepository.save(evaluation);
+            reopened = true;
+        }
+        if (!reopened) {
             return;
         }
-
-        evaluation.setLineItemUuid(lineItem.getUuid());
-        evaluation.setEnrollmentUuid(enrollment.getUuid());
-        evaluation.setRubricUuid(rubricUuid);
-        evaluation.setStatus(CourseAssessmentLineItemRubricEvaluationStatus.PENDING);
-        evaluation.setAttendanceStatus(attendanceStatus);
-        evaluation.setScore(null);
-        evaluation.setMaxScore(null);
-        evaluation.setPercentage(null);
-        if (evaluation.getComments() == null || evaluation.getComments().isBlank()) {
-            evaluation.setComments("Attendance recorded; rubric evaluation pending");
-        }
-        evaluation.setGradedAt(null);
-        evaluation.setGradedByUuid(null);
-        rubricEvaluationRepository.save(evaluation);
 
         lineItemScoreRepository.findByLineItemUuidAndEnrollmentUuid(lineItem.getUuid(), enrollment.getUuid())
                 .ifPresent(lineItemScoreRepository::delete);
@@ -695,9 +697,10 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
 
     /** Settles the cell without a score: excused sessions are left out of the average, never scored zero. */
     private void markExcused(CourseAssessmentLineItem lineItem, UUID enrollmentUuid, LocalDateTime markedAt) {
-        rubricEvaluationRepository.findByLineItemUuidAndEnrollmentUuid(lineItem.getUuid(), enrollmentUuid)
+        rubricEvaluationRepository.deleteAll(rubricEvaluationRepository.findByLineItemUuidAndEnrollmentUuid(lineItem.getUuid(), enrollmentUuid)
+                .stream()
                 .filter(evaluation -> evaluation.getStatus() != CourseAssessmentLineItemRubricEvaluationStatus.COMPLETED)
-                .ifPresent(rubricEvaluationRepository::delete);
+                .toList());
         CourseAssessmentLineItemScore score = lineItemScoreRepository
                 .findByLineItemUuidAndEnrollmentUuid(lineItem.getUuid(), enrollmentUuid)
                 .orElseGet(CourseAssessmentLineItemScore::new);
@@ -776,8 +779,8 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         lineItem.setTitle("Lesson " + lesson.getLessonNumber() + " attendance");
         lineItem.setDescription("Attendance for " + lesson.getTitle());
         lineItem.setItemType(CourseAssessmentLineItemType.ATTENDANCE);
-        lineItem.setRubricUuid(assessment.getRubricUuid());
-        lineItem.setMaxScore(resolveAttendanceLineItemMaxScore(assessment.getRubricUuid()));
+        lineItem.setRubricUuids(assessment.getRubricUuids());
+        lineItem.setMaxScore(resolveAttendanceLineItemMaxScore(assessment.getRubricUuids()));
         lineItem.setDisplayOrder(lesson.getLessonNumber() == null ? nextDisplayOrder(assessment.getUuid()) : lesson.getLessonNumber());
         lineItem.setActive(Boolean.TRUE);
         return lineItemRepository.save(lineItem);
@@ -788,8 +791,8 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
                 .map(score -> score.getScore() != null && score.getScore().compareTo(BigDecimal.ZERO) > 0)
                 .orElse(false);
         return scoredPresent || rubricEvaluationRepository.findByLineItemUuidAndEnrollmentUuid(cell.getUuid(), enrollmentUuid)
-                .map(evaluation -> evaluation.getAttendanceStatus() == CourseAttendanceStatus.ATTENDED)
-                .orElse(false);
+                .stream()
+                .anyMatch(evaluation -> evaluation.getAttendanceStatus() == CourseAttendanceStatus.ATTENDED);
     }
 
     private CourseAssessmentLineItem resolveOrCreateAttendanceLineItem(
@@ -805,9 +808,9 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
                     lineItem.setTitle(buildAttendanceLineItemTitle(classTitle, markedAt, scheduledInstanceUuid));
                     lineItem.setDescription("Auto-generated from class attendance");
                     lineItem.setItemType(CourseAssessmentLineItemType.ATTENDANCE);
-                    lineItem.setRubricUuid(assessment.getRubricUuid());
+                    lineItem.setRubricUuids(assessment.getRubricUuids());
                     lineItem.setScheduledInstanceUuid(scheduledInstanceUuid);
-                    lineItem.setMaxScore(resolveAttendanceLineItemMaxScore(assessment.getRubricUuid()));
+                    lineItem.setMaxScore(resolveAttendanceLineItemMaxScore(assessment.getRubricUuids()));
                     lineItem.setDisplayOrder(nextDisplayOrder(assessment.getUuid()));
                     lineItem.setActive(Boolean.TRUE);
                     lineItem.setDueAt(markedAt);
@@ -815,13 +818,8 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
                 });
     }
 
-    private BigDecimal resolveAttendanceLineItemMaxScore(UUID rubricUuid) {
-        if (rubricUuid == null) {
-            return ATTENDANCE_MAX_SCORE;
-        }
-
-        AssessmentRubric rubric = getRubricOrThrow(rubricUuid);
-        return resolveRubricMaxScore(getRubricCriteria(rubricUuid), getRubricScoringLevels(rubricUuid));
+    private BigDecimal resolveAttendanceLineItemMaxScore(List<UUID> rubricUuids) {
+        return rubricUuids.isEmpty() ? ATTENDANCE_MAX_SCORE : rubricsMaxScore(rubricUuids);
     }
 
     private String buildAttendanceLineItemTitle(String classTitle, LocalDateTime markedAt, UUID scheduledInstanceUuid) {
@@ -849,17 +847,17 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
     private CourseAssessmentLineItemRubricEvaluationDTO buildRubricEvaluationDTO(
             UUID lineItemUuid,
             UUID enrollmentUuid,
-            UUID fallbackRubricUuid
+            UUID rubricUuid
     ) {
         CourseAssessmentLineItemRubricEvaluation evaluation = rubricEvaluationRepository
-                .findByLineItemUuidAndEnrollmentUuid(lineItemUuid, enrollmentUuid)
+                .findByLineItemUuidAndEnrollmentUuidAndRubricUuid(lineItemUuid, enrollmentUuid, rubricUuid)
                 .orElse(null);
         if (evaluation == null) {
             return new CourseAssessmentLineItemRubricEvaluationDTO(
                     null,
                     lineItemUuid,
                     enrollmentUuid,
-                    fallbackRubricUuid,
+                    rubricUuid,
                     null,
                     null,
                     null,
@@ -872,7 +870,6 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
             );
         }
 
-        UUID rubricUuid = evaluation.getRubricUuid() != null ? evaluation.getRubricUuid() : fallbackRubricUuid;
         Map<UUID, RubricCriteria> criteriaByUuid = getRubricCriteria(rubricUuid).stream()
                 .collect(Collectors.toMap(RubricCriteria::getUuid, Function.identity()));
         Map<UUID, RubricScoringLevel> scoringLevelsByUuid = getRubricScoringLevels(rubricUuid).stream()
@@ -889,6 +886,190 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
                 .toList();
 
         return CourseAssessmentLineItemRubricEvaluationFactory.toDTO(evaluation, rowDTOs);
+    }
+
+    /** Every rubric's evaluation in marking order, with the line item's combined score once all are completed. */
+    private CourseAssessmentLineItemRubricEvaluationSetDTO buildRubricEvaluationSetDTO(
+            UUID lineItemUuid,
+            UUID enrollmentUuid,
+            List<UUID> rubricUuids
+    ) {
+        List<CourseAssessmentLineItemRubricEvaluationDTO> evaluations = rubricUuids.stream()
+                .map(rubricUuid -> buildRubricEvaluationDTO(lineItemUuid, enrollmentUuid, rubricUuid))
+                .toList();
+        boolean allCompleted = evaluations.stream()
+                .allMatch(evaluation -> evaluation.status() == CourseAssessmentLineItemRubricEvaluationStatus.COMPLETED);
+        boolean started = evaluations.stream().anyMatch(evaluation -> evaluation.uuid() != null);
+        CourseAssessmentLineItemRubricEvaluationStatus status = allCompleted
+                ? CourseAssessmentLineItemRubricEvaluationStatus.COMPLETED
+                : started ? CourseAssessmentLineItemRubricEvaluationStatus.PENDING : null;
+
+        CourseAssessmentLineItemScore score = allCompleted
+                ? lineItemScoreRepository.findByLineItemUuidAndEnrollmentUuid(lineItemUuid, enrollmentUuid).orElse(null)
+                : null;
+        return new CourseAssessmentLineItemRubricEvaluationSetDTO(
+                lineItemUuid,
+                enrollmentUuid,
+                status,
+                score == null ? null : score.getScore(),
+                score == null ? null : score.getMaxScore(),
+                score == null ? null : score.getPercentage(),
+                evaluations
+        );
+    }
+
+    private static void requireRubrics(List<UUID> rubricUuids) {
+        if (rubricUuids.isEmpty()) {
+            throw new IllegalArgumentException("This gradebook line item does not have a rubric configured");
+        }
+    }
+
+    /**
+     * The rubric an evaluation is for. A caller may name any of the line item's rubrics; with one
+     * rubric it may leave it out, and reads default to the first.
+     */
+    private static UUID resolveEvaluatedRubric(List<UUID> rubricUuids, UUID requestedRubricUuid, boolean write) {
+        requireRubrics(rubricUuids);
+        if (requestedRubricUuid != null) {
+            if (!rubricUuids.contains(requestedRubricUuid)) {
+                throw new IllegalArgumentException(String.format(
+                        "Rubric %s is not attached to this gradebook line item", requestedRubricUuid));
+            }
+            return requestedRubricUuid;
+        }
+        if (rubricUuids.size() == 1 || !write) {
+            return rubricUuids.getFirst();
+        }
+        throw new IllegalArgumentException(
+                "This line item is marked against several rubrics; set rubric_uuid to the rubric being evaluated");
+    }
+
+    /** Saves one rubric's evaluation. A completed one must score every criterion; a draft holds whatever is scored so far. */
+    private void saveRubricEvaluation(
+            UUID lineItemUuid,
+            UUID enrollmentUuid,
+            UUID rubricUuid,
+            CourseAssessmentLineItemRubricEvaluationDTO evaluationDTO
+    ) {
+        getRubricOrThrow(rubricUuid);
+        List<RubricCriteria> criteria = getRubricCriteria(rubricUuid);
+        List<RubricScoringLevel> scoringLevels = getRubricScoringLevels(rubricUuid);
+        if (evaluationDTO != null && evaluationDTO.status() == CourseAssessmentLineItemRubricEvaluationStatus.PENDING) {
+            saveDraftEvaluation(lineItemUuid, enrollmentUuid, rubricUuid, criteria, scoringLevels, evaluationDTO);
+            return;
+        }
+        List<ValidatedRubricSelection> validatedSelections = validateRubricSelections(criteria, scoringLevels, evaluationDTO, true);
+
+        BigDecimal score = validatedSelections.stream()
+                .map(selection -> selection.scoringLevel().getPoints())
+                .filter(Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal maxScore = resolveRubricMaxScore(criteria, scoringLevels);
+        BigDecimal percentage = score
+                .divide(maxScore, DIVISION_SCALE, RoundingMode.HALF_UP)
+                .multiply(ONE_HUNDRED)
+                .setScale(2, RoundingMode.HALF_UP);
+
+        CourseAssessmentLineItemRubricEvaluation evaluation = rubricEvaluationRepository
+                .findByLineItemUuidAndEnrollmentUuidAndRubricUuid(lineItemUuid, enrollmentUuid, rubricUuid)
+                .orElseGet(CourseAssessmentLineItemRubricEvaluation::new);
+
+        evaluation.setLineItemUuid(lineItemUuid);
+        evaluation.setEnrollmentUuid(enrollmentUuid);
+        evaluation.setRubricUuid(rubricUuid);
+        evaluation.setStatus(CourseAssessmentLineItemRubricEvaluationStatus.COMPLETED);
+        evaluation.setScore(score);
+        evaluation.setMaxScore(maxScore);
+        evaluation.setPercentage(percentage);
+        evaluation.setComments(evaluationDTO.comments());
+        evaluation.setGradedAt(evaluationDTO.gradedAt() != null ? evaluationDTO.gradedAt() : LocalDateTime.now(ZoneOffset.UTC));
+        evaluation.setGradedByUuid(evaluationDTO.gradedByUuid());
+
+        CourseAssessmentLineItemRubricEvaluation savedEvaluation = rubricEvaluationRepository.save(evaluation);
+        persistEvaluationRows(savedEvaluation.getUuid(), validatedSelections);
+    }
+
+    /**
+     * A line item marked with rubrics is graded once every one of them has a completed evaluation:
+     * its score is the points across all of them over the sum of their maximums. Until then it holds
+     * no score, so aggregation and the result treat it as ungraded.
+     */
+    private void settleRubricLineItem(
+            CourseAssessment assessment,
+            CourseAssessmentLineItem lineItem,
+            CourseEnrollment enrollment,
+            List<UUID> rubricUuids
+    ) {
+        UUID enrollmentUuid = enrollment.getUuid();
+        Map<UUID, CourseAssessmentLineItemRubricEvaluation> completedByRubric = rubricEvaluationRepository
+                .findByLineItemUuidAndEnrollmentUuid(lineItem.getUuid(), enrollmentUuid)
+                .stream()
+                .filter(evaluation -> evaluation.getStatus() == CourseAssessmentLineItemRubricEvaluationStatus.COMPLETED)
+                .collect(Collectors.toMap(CourseAssessmentLineItemRubricEvaluation::getRubricUuid, Function.identity()));
+
+        if (!completedByRubric.keySet().containsAll(rubricUuids)) {
+            Optional<CourseAssessmentLineItemScore> staleScore = lineItemScoreRepository
+                    .findByLineItemUuidAndEnrollmentUuid(lineItem.getUuid(), enrollmentUuid);
+            if (staleScore.isPresent()) {
+                lineItemScoreRepository.delete(staleScore.get());
+                recalculateAssessmentForEnrollment(enrollmentUuid, assessment);
+                recalculateCourseFinalGrade(enrollment.getCourseUuid(), enrollmentUuid);
+            }
+            return;
+        }
+
+        List<CourseAssessmentLineItemRubricEvaluation> evaluations = rubricUuids.stream()
+                .map(completedByRubric::get)
+                .toList();
+        BigDecimal score = evaluations.stream()
+                .map(CourseAssessmentLineItemRubricEvaluation::getScore)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal maxScore = evaluations.stream()
+                .map(CourseAssessmentLineItemRubricEvaluation::getMaxScore)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        CourseAssessmentLineItemRubricEvaluation latest = evaluations.stream()
+                .max(Comparator.comparing(CourseAssessmentLineItemRubricEvaluation::getGradedAt,
+                        Comparator.nullsFirst(LocalDateTime::compareTo)))
+                .orElseThrow();
+        String comments = evaluations.stream()
+                .map(CourseAssessmentLineItemRubricEvaluation::getComments)
+                .filter(comment -> comment != null && !comment.isBlank())
+                .collect(Collectors.joining("\n\n"));
+
+        saveLineItemScore(
+                lineItem,
+                enrollmentUuid,
+                score,
+                maxScore,
+                comments.isEmpty() ? null : comments,
+                latest.getGradedAt(),
+                latest.getGradedByUuid(),
+                evaluations.stream().flatMap(evaluation -> revisionCriteria(evaluation).stream()).toList()
+        );
+        recalculateAssessmentForEnrollment(enrollmentUuid, assessment);
+        recalculateCourseFinalGrade(enrollment.getCourseUuid(), enrollmentUuid);
+    }
+
+    /** The evaluation's per-criterion picks, in the rubric's criterion order, for the grade revision. */
+    private List<CourseAssessmentGradeRevision.Criterion> revisionCriteria(CourseAssessmentLineItemRubricEvaluation evaluation) {
+        Map<UUID, RubricScoringLevel> levelsByUuid = getRubricScoringLevels(evaluation.getRubricUuid()).stream()
+                .collect(Collectors.toMap(RubricScoringLevel::getUuid, Function.identity()));
+        Map<UUID, CourseAssessmentLineItemRubricEvaluationRow> rowsByCriterion = rubricEvaluationRowRepository
+                .findByEvaluationUuid(evaluation.getUuid())
+                .stream()
+                .collect(Collectors.toMap(CourseAssessmentLineItemRubricEvaluationRow::getCriteriaUuid, Function.identity()));
+        return getRubricCriteria(evaluation.getRubricUuid()).stream()
+                .filter(criterion -> rowsByCriterion.containsKey(criterion.getUuid()))
+                .map(criterion -> {
+                    CourseAssessmentLineItemRubricEvaluationRow row = rowsByCriterion.get(criterion.getUuid());
+                    RubricScoringLevel level = levelsByUuid.get(row.getScoringLevelUuid());
+                    return new CourseAssessmentGradeRevision.Criterion(
+                            criterion.getUuid(), criterion.getComponentName(),
+                            row.getScoringLevelUuid(), level == null ? null : level.getName(),
+                            row.getPoints(), row.getComments());
+                })
+                .toList();
     }
 
     /**
@@ -923,10 +1104,10 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
     }
 
     /**
-     * A draft holds whatever criteria are scored so far and never touches the line item score, so
-     * aggregation and the result still treat the lesson as ungraded. A submitted score stays submitted.
+     * A draft holds whatever criteria are scored so far for one rubric; the line item stays ungraded
+     * until every rubric is submitted. A submitted rubric stays submitted.
      */
-    private CourseAssessmentLineItemRubricEvaluationDTO saveDraftEvaluation(
+    private void saveDraftEvaluation(
             UUID lineItemUuid,
             UUID enrollmentUuid,
             UUID rubricUuid,
@@ -936,7 +1117,7 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
     ) {
         List<ValidatedRubricSelection> selections = validateRubricSelections(criteria, scoringLevels, evaluationDTO, false);
         CourseAssessmentLineItemRubricEvaluation evaluation = rubricEvaluationRepository
-                .findByLineItemUuidAndEnrollmentUuid(lineItemUuid, enrollmentUuid)
+                .findByLineItemUuidAndEnrollmentUuidAndRubricUuid(lineItemUuid, enrollmentUuid, rubricUuid)
                 .orElseGet(CourseAssessmentLineItemRubricEvaluation::new);
         if (evaluation.getStatus() == CourseAssessmentLineItemRubricEvaluationStatus.COMPLETED) {
             throw new IllegalArgumentException(
@@ -953,7 +1134,6 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         evaluation.setGradedByUuid(evaluationDTO.gradedByUuid());
         CourseAssessmentLineItemRubricEvaluation saved = rubricEvaluationRepository.save(evaluation);
         persistEvaluationRows(saved.getUuid(), selections);
-        return buildRubricEvaluationDTO(lineItemUuid, enrollmentUuid, rubricUuid);
     }
 
     private List<ValidatedRubricSelection> validateRubricSelections(
@@ -1057,17 +1237,10 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
                 .setScale(2, RoundingMode.HALF_UP);
     }
 
-    private UUID resolveEffectiveRubricUuid(CourseAssessment assessment, CourseAssessmentLineItem lineItem) {
-        if (lineItem.getRubricUuid() != null) {
-            return lineItem.getRubricUuid();
-        }
-        return assessment.getRubricUuid();
-    }
-
     /**
-     * Applies a derived assignment/quiz grade to its line item. When the effective rubric
-     * (line item, else assessment) is configured, the rubric is authoritative: the line item
-     * is marked pending rubric evaluation instead of taking the raw score, mirroring how
+     * Applies a derived assignment/quiz grade to its line item. When the item has rubrics
+     * (its own, else the assessment's), they are authoritative: the line item is marked
+     * pending rubric evaluation instead of taking the raw score, mirroring how
      * attendance defers to a rubric. Otherwise the raw score is stored and totals recalculated.
      */
     private void applyGradeToLineItem(
@@ -1086,9 +1259,9 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         String.format("Course enrollment with ID %s not found", enrollmentUuid)));
 
-        UUID rubricUuid = resolveEffectiveRubricUuid(assessment, lineItem);
-        if (rubricUuid != null) {
-            ensureRubricPendingEvaluation(assessment, lineItem, enrollment, rubricUuid);
+        List<UUID> rubricUuids = EffectiveRubrics.of(assessment, lineItem);
+        if (!rubricUuids.isEmpty()) {
+            ensureRubricPendingEvaluation(assessment, lineItem, enrollment, rubricUuids);
             return;
         }
 
@@ -1105,29 +1278,36 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
             CourseAssessment assessment,
             CourseAssessmentLineItem lineItem,
             CourseEnrollment enrollment,
-            UUID rubricUuid
+            List<UUID> rubricUuids
     ) {
-        CourseAssessmentLineItemRubricEvaluation evaluation = rubricEvaluationRepository
-                .findByLineItemUuidAndEnrollmentUuid(lineItem.getUuid(), enrollment.getUuid())
-                .orElseGet(CourseAssessmentLineItemRubricEvaluation::new);
+        boolean reopened = false;
+        for (UUID rubricUuid : rubricUuids) {
+            CourseAssessmentLineItemRubricEvaluation evaluation = rubricEvaluationRepository
+                    .findByLineItemUuidAndEnrollmentUuidAndRubricUuid(lineItem.getUuid(), enrollment.getUuid(), rubricUuid)
+                    .orElseGet(CourseAssessmentLineItemRubricEvaluation::new);
 
-        if (evaluation.getStatus() == CourseAssessmentLineItemRubricEvaluationStatus.COMPLETED) {
+            if (evaluation.getStatus() == CourseAssessmentLineItemRubricEvaluationStatus.COMPLETED) {
+                continue;
+            }
+
+            evaluation.setLineItemUuid(lineItem.getUuid());
+            evaluation.setEnrollmentUuid(enrollment.getUuid());
+            evaluation.setRubricUuid(rubricUuid);
+            evaluation.setStatus(CourseAssessmentLineItemRubricEvaluationStatus.PENDING);
+            evaluation.setScore(null);
+            evaluation.setMaxScore(null);
+            evaluation.setPercentage(null);
+            if (evaluation.getComments() == null || evaluation.getComments().isBlank()) {
+                evaluation.setComments("Submission graded; rubric evaluation pending");
+            }
+            evaluation.setGradedAt(null);
+            evaluation.setGradedByUuid(null);
+            rubricEvaluationRepository.save(evaluation);
+            reopened = true;
+        }
+        if (!reopened) {
             return;
         }
-
-        evaluation.setLineItemUuid(lineItem.getUuid());
-        evaluation.setEnrollmentUuid(enrollment.getUuid());
-        evaluation.setRubricUuid(rubricUuid);
-        evaluation.setStatus(CourseAssessmentLineItemRubricEvaluationStatus.PENDING);
-        evaluation.setScore(null);
-        evaluation.setMaxScore(null);
-        evaluation.setPercentage(null);
-        if (evaluation.getComments() == null || evaluation.getComments().isBlank()) {
-            evaluation.setComments("Submission graded; rubric evaluation pending");
-        }
-        evaluation.setGradedAt(null);
-        evaluation.setGradedByUuid(null);
-        rubricEvaluationRepository.save(evaluation);
 
         lineItemScoreRepository.findByLineItemUuidAndEnrollmentUuid(lineItem.getUuid(), enrollment.getUuid())
                 .ifPresent(lineItemScoreRepository::delete);
@@ -1238,8 +1418,8 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         lineItem.setItemType(itemType);
         lineItem.setAssignmentUuid(assignmentUuid);
         lineItem.setQuizUuid(quizUuid);
-        lineItem.setMaxScore(assessment.getRubricUuid() != null
-                ? rubricMaxScore(assessment.getRubricUuid())
+        lineItem.setMaxScore(!assessment.getRubricUuids().isEmpty()
+                ? rubricsMaxScore(assessment.getRubricUuids())
                 : nonPositiveToDefault(fallbackMaxScore));
         // Points-sum line items ignore weight; leave it NULL to satisfy the weight check
         // constraint (weight must be NULL or within (0, 100]). Weighted assessments require a
@@ -1252,9 +1432,14 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         return lineItemRepository.save(lineItem);
     }
 
-    private BigDecimal rubricMaxScore(UUID rubricUuid) {
-        AssessmentRubric rubric = getRubricOrThrow(rubricUuid);
-        return resolveRubricMaxScore(getRubricCriteria(rubricUuid), getRubricScoringLevels(rubricUuid));
+    /** The most a piece of work can score across all its rubrics. */
+    private BigDecimal rubricsMaxScore(List<UUID> rubricUuids) {
+        return rubricUuids.stream()
+                .map(rubricUuid -> {
+                    getRubricOrThrow(rubricUuid);
+                    return resolveRubricMaxScore(getRubricCriteria(rubricUuid), getRubricScoringLevels(rubricUuid));
+                })
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     /**
@@ -1530,7 +1715,7 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         }
         lineItem.setAssignmentUuid(dto.assignmentUuid());
         lineItem.setQuizUuid(dto.quizUuid());
-        lineItem.setRubricUuid(dto.rubricUuid());
+        lineItem.setRubricUuids(dto.requestedRubricUuids());
         lineItem.setScheduledInstanceUuid(dto.scheduledInstanceUuid());
         if (dto.lessonUuid() != null) {
             lineItem.setLessonUuid(dto.lessonUuid());
@@ -1575,9 +1760,7 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
                 throw new IllegalArgumentException("Weighted assessment components require a positive line item weight percentage");
             }
         }
-        if (lineItem.getRubricUuid() != null && !assessmentRubricRepository.existsByUuid(lineItem.getRubricUuid())) {
-            throw new ResourceNotFoundException(String.format("Assessment rubric with ID %s not found", lineItem.getRubricUuid()));
-        }
+        EffectiveRubrics.requireValid(lineItem.getRubricUuids(), assessmentRubricRepository);
 
         if (Boolean.TRUE.equals(assessment.getSyncClassAttendance())) {
             if (lineItem.getItemType() != CourseAssessmentLineItemType.ATTENDANCE) {

@@ -12,8 +12,12 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 @Getter
@@ -46,9 +50,10 @@ public class CourseAssessment extends BaseEntity {
     @Convert(converter = CourseAssessmentAggregationStrategyConverter.class)
     private CourseAssessmentAggregationStrategy aggregationStrategy;
 
-    @Column(name = "rubric_uuid")
-    @Filterable
-    private UUID rubricUuid;
+    /** Rubrics every piece of work in this component is marked against, in marking order. Never null. */
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    @Column(name = "rubric_uuids")
+    private List<UUID> rubricUuids = new ArrayList<>();
 
     @Column(name = "sync_class_attendance")
     private Boolean syncClassAttendance;
@@ -72,4 +77,8 @@ public class CourseAssessment extends BaseEntity {
      */
     @Column(name = "source_assessment_uuid")
     private UUID sourceAssessmentUuid;
+
+    public void setRubricUuids(List<UUID> rubricUuids) {
+        this.rubricUuids = rubricUuids == null ? new ArrayList<>() : new ArrayList<>(rubricUuids);
+    }
 }

@@ -169,14 +169,10 @@ public class ProgramSkillServiceImpl implements ProgramSkillService {
     }
 
     private Set<UUID> rubricsOf(CourseAssessment assessment) {
-        Set<UUID> rubrics = new HashSet<>();
-        if (assessment.getRubricUuid() != null) {
-            rubrics.add(assessment.getRubricUuid());
-        }
+        Set<UUID> rubrics = new HashSet<>(assessment.getRubricUuids());
         lineItemRepository.findByCourseAssessmentUuidOrderByDisplayOrderAscCreatedDateAsc(assessment.getUuid()).stream()
-                .map(CourseAssessmentLineItem::getRubricUuid)
-                .filter(Objects::nonNull)
-                .forEach(rubrics::add);
+                .map(CourseAssessmentLineItem::getRubricUuids)
+                .forEach(rubrics::addAll);
         return rubrics;
     }
 

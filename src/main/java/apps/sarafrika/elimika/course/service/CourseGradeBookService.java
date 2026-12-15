@@ -5,6 +5,7 @@ import apps.sarafrika.elimika.course.dto.CourseEnrollmentFeedbackDTO;
 import apps.sarafrika.elimika.course.dto.CourseGradeBandDTO;
 import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemDTO;
 import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemRubricEvaluationDTO;
+import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemRubricEvaluationSetDTO;
 import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemScoreDTO;
 import apps.sarafrika.elimika.course.dto.CourseGradeBookDTO;
 import apps.sarafrika.elimika.course.util.enums.AttemptStatus;
@@ -38,11 +39,30 @@ public interface CourseGradeBookService {
             CourseAssessmentLineItemScoreDTO scoreDTO
     );
 
+    /** The learner's evaluation against one of the line item's rubrics: {@code rubricUuid}, else the first. */
     CourseAssessmentLineItemRubricEvaluationDTO getLineItemRubricEvaluation(
             UUID courseUuid,
             UUID assessmentUuid,
             UUID lineItemUuid,
+            UUID enrollmentUuid,
+            UUID rubricUuid
+    );
+
+    /** The learner's evaluation against every rubric on the line item, with the combined score once all are completed. */
+    CourseAssessmentLineItemRubricEvaluationSetDTO getLineItemRubricEvaluations(
+            UUID courseUuid,
+            UUID assessmentUuid,
+            UUID lineItemUuid,
             UUID enrollmentUuid
+    );
+
+    /** Saves evaluations against several of the line item's rubrics at once, then grades the item if all are completed. */
+    CourseAssessmentLineItemRubricEvaluationSetDTO upsertLineItemRubricEvaluations(
+            UUID courseUuid,
+            UUID assessmentUuid,
+            UUID lineItemUuid,
+            UUID enrollmentUuid,
+            CourseAssessmentLineItemRubricEvaluationSetDTO evaluationSetDTO
     );
 
     CourseAssessmentLineItemRubricEvaluationDTO upsertLineItemRubricEvaluation(
