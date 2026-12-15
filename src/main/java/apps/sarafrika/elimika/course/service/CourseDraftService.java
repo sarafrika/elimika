@@ -36,6 +36,27 @@ public interface CourseDraftService {
     Optional<Course> findDraft(UUID liveCourseUuid);
 
     /**
+     * Copies a course into a new, independent draft course owned by the same creator, so a
+     * creator can start a course from an existing one instead of re-entering it.
+     * <p>
+     * The copy carries the authoring tree: categories, lessons (as unpublished drafts) with their
+     * text and link content, quizzes, assignments and practice activities, the assessment structure,
+     * requirements, training requirements, prerequisites and skill tags. Stored files are left out —
+     * course media, uploaded lesson files and assignment attachments — because a shared file would be
+     * deleted for both courses when either removes it. Learner data, class-specific quizzes, assignments
+     * and line items, approval and version history are not copied either. Rubrics are shared library
+     * objects and are referenced, not copied.
+     *
+     * @param sourceCourseUuid a root course (not a shadow draft)
+     * @param name             the copy's name
+     * @param courseCode       the copy's code, already normalised and checked for uniqueness; may be null
+     * @return the new course
+     * @throws apps.sarafrika.elimika.shared.exceptions.ResourceNotFoundException if the source does
+     *         not exist or is a shadow draft
+     */
+    Course duplicate(UUID sourceCourseUuid, String name, String courseCode);
+
+    /**
      * Applies the draft's content onto the live course and deletes the draft.
      * <p>
      * The live course row and its lesson uuids are preserved — lessons are matched by

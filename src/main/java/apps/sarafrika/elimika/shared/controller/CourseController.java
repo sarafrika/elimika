@@ -158,6 +158,48 @@ public class CourseController {
     }
 
     @Operation(
+            summary = "Duplicate a course",
+            description = """
+                    Creates a new **draft** course from one of the caller's existing courses, so a creator
+                    can start from it instead of re-entering lessons and assessments.
+
+                    **Copied:** course details, categories, lessons (as unpublished drafts) with their
+                    text and link content, quizzes, assignments and practice activities, the assessment
+                    structure and line items, requirements, training requirements, prerequisites and
+                    skill tags. Rubrics are shared and referenced, not copied.
+
+                    **Not copied:** media and uploaded files (thumbnail, banner, intro video, uploaded
+                    lesson files, assignment attachments) — upload them again on the copy; enrollments
+                    and learner data; classes and class-specific quizzes, assignments and line items;
+                    approval status; version history; and lessons that were removed from the source course.
+
+                    The copy is `draft`, inactive and unapproved, and goes through the normal publish and
+                    approval flow. Its name defaults to "Copy of <source name>" and it has no course code
+                    unless one is given, because course codes are unique.
+
+                    **Authorization:** Only the owner of the source course.
+                    """,
+            responses = {
+                    @ApiResponse(responseCode = "201", description = "Course duplicated",
+                            content = @Content(schema = @Schema(implementation = CourseDTO.class))),
+                    @ApiResponse(responseCode = "400", description = "Invalid name or course code"),
+                    @ApiResponse(responseCode = "403", description = "Not the owner of the source course"),
+                    @ApiResponse(responseCode = "404", description = "Source course not found"),
+                    @ApiResponse(responseCode = "409", description = "Course code already in use")
+            }
+    )
+    @PreAuthorize("@courseSecurityService.isCourseOwner(#uuid)")
+    @PostMapping("/{uuid}/duplicate")
+    public ResponseEntity<apps.sarafrika.elimika.shared.dto.ApiResponse<CourseDTO>> duplicateCourse(
+            @Parameter(description = "UUID of the course to copy") @PathVariable UUID uuid,
+            @Valid @RequestBody(required = false) CourseDuplicateRequest request) {
+        CourseDTO copy = courseService.duplicateCourse(uuid, request);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(apps.sarafrika.elimika.shared.dto.ApiResponse
+                        .success(copy, "Course duplicated successfully"));
+    }
+
+    @Operation(
             summary = "Get course recommendations for a learner",
             description = """
                 Public courses recommended for a learner ("rules-v2"), built from their enrolments and

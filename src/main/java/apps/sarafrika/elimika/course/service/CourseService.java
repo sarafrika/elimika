@@ -1,6 +1,7 @@
 package apps.sarafrika.elimika.course.service;
 
 import apps.sarafrika.elimika.course.dto.CourseDTO;
+import apps.sarafrika.elimika.course.dto.CourseDuplicateRequest;
 import apps.sarafrika.elimika.course.util.enums.ContentStatus;
 import apps.sarafrika.elimika.course.util.enums.ModerationAction;
 import org.springframework.data.domain.Page;
@@ -13,6 +14,12 @@ import java.util.UUID;
 
 public interface CourseService {
     CourseDTO createCourse(CourseDTO courseDTO);
+
+    /**
+     * Copies one of the caller's courses into a new draft course; see
+     * {@link CourseDraftService#duplicate(UUID, String, String)} for what is copied.
+     */
+    CourseDTO duplicateCourse(UUID sourceCourseUuid, CourseDuplicateRequest request);
 
     CourseDTO getCourseByUuid(UUID uuid);
 

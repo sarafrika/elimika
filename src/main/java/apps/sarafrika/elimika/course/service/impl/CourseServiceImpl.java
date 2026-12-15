@@ -5,6 +5,7 @@ import apps.sarafrika.elimika.course.internal.CoursePrerequisiteApprovalRule;
 import apps.sarafrika.elimika.shared.exceptions.DuplicateResourceException;
 import apps.sarafrika.elimika.shared.exceptions.ResourceNotFoundException;
 import apps.sarafrika.elimika.course.dto.CourseDTO;
+import apps.sarafrika.elimika.course.dto.CourseDuplicateRequest;
 import apps.sarafrika.elimika.course.dto.CourseRatingSummary;
 import apps.sarafrika.elimika.course.dto.CourseTrainingRequirementDTO;
 import apps.sarafrika.elimika.course.factory.CourseFactory;
@@ -141,6 +142,27 @@ public class CourseServiceImpl implements CourseService {
 
         // Fetch the course with category names for response
         return getCourseByUuid(savedCourse.getUuid());
+    }
+
+    @Override
+    public CourseDTO duplicateCourse(UUID sourceCourseUuid, CourseDuplicateRequest request) {
+        Course source = courseRepository.findByUuid(sourceCourseUuid)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        String.format(COURSE_NOT_FOUND_TEMPLATE, sourceCourseUuid)));
+
+        String name = request == null || request.name() == null || request.name().isBlank()
+                ? copyName(source.getName())
+                : request.name().trim();
+        String code = request == null ? null : CourseFactory.normalizeCode(request.courseCode());
+        ensureCourseCodeAvailable(code, null);
+
+        Course copy = courseDraftService.duplicate(sourceCourseUuid, name, code);
+        return getCourseByUuid(copy.getUuid());
+    }
+
+    private static String copyName(String sourceName) {
+        String name = "Copy of " + (sourceName == null ? "course" : sourceName);
+        return name.length() > 255 ? name.substring(0, 255) : name;
     }
 
     @Override

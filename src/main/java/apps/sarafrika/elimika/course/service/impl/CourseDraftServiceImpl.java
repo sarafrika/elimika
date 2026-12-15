@@ -13,6 +13,7 @@ import apps.sarafrika.elimika.course.model.CourseAssessmentLineItem;
 import apps.sarafrika.elimika.course.model.CourseCategoryMapping;
 import apps.sarafrika.elimika.course.model.CoursePrerequisite;
 import apps.sarafrika.elimika.course.model.CourseRequirement;
+import apps.sarafrika.elimika.course.model.CourseSkill;
 import apps.sarafrika.elimika.course.model.CourseTrainingRequirement;
 import apps.sarafrika.elimika.course.model.CourseVersionSnapshot;
 import apps.sarafrika.elimika.course.model.Lesson;
@@ -33,6 +34,7 @@ import apps.sarafrika.elimika.course.repository.CourseCategoryMappingRepository;
 import apps.sarafrika.elimika.course.repository.CourseRepository;
 import apps.sarafrika.elimika.course.repository.CoursePrerequisiteRepository;
 import apps.sarafrika.elimika.course.repository.CourseRequirementRepository;
+import apps.sarafrika.elimika.course.repository.CourseSkillRepository;
 import apps.sarafrika.elimika.course.repository.CourseTrainingRequirementRepository;
 import apps.sarafrika.elimika.course.repository.CourseVersionSnapshotRepository;
 import apps.sarafrika.elimika.course.repository.LessonContentRepository;
@@ -53,6 +55,7 @@ import apps.sarafrika.elimika.course.util.enums.PracticeActivityType;
 import apps.sarafrika.elimika.course.util.enums.QuestionType;
 import apps.sarafrika.elimika.course.util.enums.QuizScope;
 import apps.sarafrika.elimika.shared.exceptions.ResourceNotFoundException;
+import apps.sarafrika.elimika.shared.storage.util.FileUrlResolver;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -108,6 +111,7 @@ public class CourseDraftServiceImpl implements CourseDraftService {
     private final CourseRequirementRepository requirementRepository;
     private final CourseTrainingRequirementRepository trainingRequirementRepository;
     private final CoursePrerequisiteRepository prerequisiteRepository;
+    private final CourseSkillRepository courseSkillRepository;
     private final AssessmentRubricRepository assessmentRubricRepository;
     private final RubricCriteriaRepository rubricCriteriaRepository;
     private final RubricScoringLevelRepository rubricScoringLevelRepository;
@@ -161,10 +165,10 @@ public class CourseDraftServiceImpl implements CourseDraftService {
         draft = courseRepository.save(draft);
 
         cloneCategories(live.getUuid(), draft.getUuid());
-        ContentIdMap clonedContent = cloneLessonTree(live.getUuid(), draft.getUuid());
-        cloneAssessments(live.getUuid(), draft.getUuid(), clonedContent);
-        cloneRequirements(live.getUuid(), draft.getUuid());
-        cloneTrainingRequirements(live.getUuid(), draft.getUuid());
+        ContentIdMap clonedContent = cloneLessonTree(live.getUuid(), draft.getUuid(), CloneMode.DRAFT);
+        cloneAssessments(live.getUuid(), draft.getUuid(), clonedContent, CloneMode.DRAFT);
+        cloneRequirements(live.getUuid(), draft.getUuid(), CloneMode.DRAFT);
+        cloneTrainingRequirements(live.getUuid(), draft.getUuid(), CloneMode.DRAFT);
         clonePrerequisites(live.getUuid(), draft.getUuid());
 
         log.info("Opened draft {} for live course {}", draft.getUuid(), liveCourseUuid);
@@ -175,6 +179,42 @@ public class CourseDraftServiceImpl implements CourseDraftService {
     @Transactional(readOnly = true)
     public Optional<Course> findDraft(UUID liveCourseUuid) {
         return courseRepository.findByParentCourseUuid(liveCourseUuid);
+    }
+
+    // ---------------------------------------------------------------- duplicate
+
+    @Override
+    public Course duplicate(UUID sourceCourseUuid, String name, String courseCode) {
+        Course source = findCourse(sourceCourseUuid);
+        if (source.getParentCourseUuid() != null) {
+            // A shadow draft is an edit of another course, not a course of its own.
+            throw new ResourceNotFoundException(String.format(COURSE_NOT_FOUND, sourceCourseUuid));
+        }
+
+        Course copy = new Course();
+        copyCourseFields(source, copy);
+        copy.setName(name);
+        copy.setCourseCode(courseCode);
+        copy.setCourseCreatorUuid(source.getCourseCreatorUuid());
+        copy.setStatus(ContentStatus.DRAFT);
+        copy.setActive(false);
+        copy.setAdminApproved(false);
+        // Media stays with the source; the creator uploads fresh media for the copy.
+        copy.setThumbnailUrl(null);
+        copy.setBannerUrl(null);
+        copy.setIntroVideoUrl(null);
+        copy = courseRepository.save(copy);
+
+        cloneCategories(source.getUuid(), copy.getUuid());
+        ContentIdMap clonedContent = cloneLessonTree(source.getUuid(), copy.getUuid(), CloneMode.COPY);
+        cloneAssessments(source.getUuid(), copy.getUuid(), clonedContent, CloneMode.COPY);
+        cloneRequirements(source.getUuid(), copy.getUuid(), CloneMode.COPY);
+        cloneTrainingRequirements(source.getUuid(), copy.getUuid(), CloneMode.COPY);
+        clonePrerequisites(source.getUuid(), copy.getUuid());
+        cloneSkills(source.getUuid(), copy.getUuid());
+
+        log.info("Duplicated course {} as new draft course {}", sourceCourseUuid, copy.getUuid());
+        return copy;
     }
 
     // ---------------------------------------------------------------- promote
@@ -214,6 +254,15 @@ public class CourseDraftServiceImpl implements CourseDraftService {
 
     // ---------------------------------------------------------------- cloning
 
+    /**
+     * {@code DRAFT} builds a shadow edit: every row links back to its source so promotion can
+     * update the live rows in place, and files are shared because the draft replaces the live tree.
+     * {@code COPY} builds an independent course: no source links, no stored files (media, uploaded
+     * lesson files, assignment attachments), no class-specific rows, and lessons removed from the
+     * source left behind.
+     */
+    private enum CloneMode { DRAFT, COPY }
+
     private void cloneCategories(UUID liveCourseUuid, UUID draftCourseUuid) {
         for (CourseCategoryMapping mapping : mappingRepository.findByCourseUuid(liveCourseUuid)) {
             CourseCategoryMapping copy = new CourseCategoryMapping();
@@ -223,40 +272,66 @@ public class CourseDraftServiceImpl implements CourseDraftService {
         }
     }
 
-    private ContentIdMap cloneLessonTree(UUID liveCourseUuid, UUID draftCourseUuid) {
+    private ContentIdMap cloneLessonTree(UUID liveCourseUuid, UUID draftCourseUuid, CloneMode mode) {
         ContentIdMap clonedContent = new ContentIdMap();
         for (Lesson liveLesson : lessonRepository.findByCourseUuidOrderByLessonNumberAsc(liveCourseUuid)) {
+            if (mode == CloneMode.COPY && isRemovedLesson(liveLesson)) {
+                continue;
+            }
             Lesson draftLesson = new Lesson();
             copyLessonFields(liveLesson, draftLesson);
             draftLesson.setCourseUuid(draftCourseUuid);
-            draftLesson.setSourceLessonUuid(liveLesson.getUuid());
+            if (mode == CloneMode.DRAFT) {
+                draftLesson.setSourceLessonUuid(liveLesson.getUuid());
+            } else {
+                // A new course's lessons start unpublished, like any lesson a creator adds.
+                draftLesson.setStatus(ContentStatus.DRAFT);
+                draftLesson.setActive(false);
+            }
             draftLesson = lessonRepository.save(draftLesson);
             clonedContent.lessons().put(liveLesson.getUuid(), draftLesson.getUuid());
 
-            cloneLessonContent(liveLesson.getUuid(), draftLesson.getUuid());
-            cloneQuizzes(liveLesson.getUuid(), draftLesson.getUuid(), clonedContent);
-            cloneAssignments(liveLesson.getUuid(), draftLesson.getUuid(), clonedContent);
+            cloneLessonContent(liveLesson.getUuid(), draftLesson.getUuid(), mode);
+            cloneQuizzes(liveLesson.getUuid(), draftLesson.getUuid(), clonedContent, mode);
+            cloneAssignments(liveLesson.getUuid(), draftLesson.getUuid(), clonedContent, mode);
             clonePracticeActivities(liveLesson.getUuid(), draftLesson.getUuid());
         }
         return clonedContent;
     }
 
-    private void cloneLessonContent(UUID liveLessonUuid, UUID draftLessonUuid) {
+    /** A published lesson that was later deactivated: removed from the course, kept only for learner history. */
+    private static boolean isRemovedLesson(Lesson lesson) {
+        return lesson.getStatus() != ContentStatus.DRAFT && !Boolean.TRUE.equals(lesson.getActive());
+    }
+
+    private void cloneLessonContent(UUID liveLessonUuid, UUID draftLessonUuid, CloneMode mode) {
         for (LessonContent liveContent : lessonContentRepository.findByLessonUuidOrderByDisplayOrderAsc(liveLessonUuid)) {
+            // A copy never shares stored files with its source: deleting either side would delete the file.
+            // Text and external links are copied; uploaded files are left for the creator to re-upload.
+            if (mode == CloneMode.COPY && FileUrlResolver.toKey(liveContent.getFileUrl()) != null) {
+                continue;
+            }
             LessonContent copy = new LessonContent();
             copyContentFields(liveContent, copy);
             copy.setLessonUuid(draftLessonUuid);
-            copy.setSourceContentUuid(liveContent.getUuid());
+            if (mode == CloneMode.DRAFT) {
+                copy.setSourceContentUuid(liveContent.getUuid());
+            }
             lessonContentRepository.save(copy);
         }
     }
 
-    private void cloneQuizzes(UUID liveLessonUuid, UUID draftLessonUuid, ContentIdMap clonedContent) {
+    private void cloneQuizzes(UUID liveLessonUuid, UUID draftLessonUuid, ContentIdMap clonedContent, CloneMode mode) {
         for (Quiz liveQuiz : quizRepository.findByLessonUuid(liveLessonUuid)) {
+            if (mode == CloneMode.COPY && liveQuiz.getScope() == QuizScope.CLASS_CLONE) {
+                continue;
+            }
             Quiz draftQuiz = new Quiz();
             copyQuizFields(liveQuiz, draftQuiz);
             draftQuiz.setLessonUuid(draftLessonUuid);
-            draftQuiz.setSourceQuizUuid(liveQuiz.getUuid());
+            if (mode == CloneMode.DRAFT) {
+                draftQuiz.setSourceQuizUuid(liveQuiz.getUuid());
+            }
             draftQuiz = quizRepository.save(draftQuiz);
             clonedContent.quizzes().put(liveQuiz.getUuid(), draftQuiz.getUuid());
 
@@ -264,7 +339,9 @@ public class CourseDraftServiceImpl implements CourseDraftService {
                 QuizQuestion draftQuestion = new QuizQuestion();
                 copyQuestionFields(liveQuestion, draftQuestion);
                 draftQuestion.setQuizUuid(draftQuiz.getUuid());
-                draftQuestion.setSourceQuestionUuid(liveQuestion.getUuid());
+                if (mode == CloneMode.DRAFT) {
+                    draftQuestion.setSourceQuestionUuid(liveQuestion.getUuid());
+                }
                 draftQuestion = quizQuestionRepository.save(draftQuestion);
 
                 for (QuizQuestionOption liveOption :
@@ -272,24 +349,34 @@ public class CourseDraftServiceImpl implements CourseDraftService {
                     QuizQuestionOption draftOption = new QuizQuestionOption();
                     copyOptionFields(liveOption, draftOption);
                     draftOption.setQuestionUuid(draftQuestion.getUuid());
-                    draftOption.setSourceOptionUuid(liveOption.getUuid());
+                    if (mode == CloneMode.DRAFT) {
+                        draftOption.setSourceOptionUuid(liveOption.getUuid());
+                    }
                     quizQuestionOptionRepository.save(draftOption);
                 }
             }
         }
     }
 
-    private void cloneAssignments(UUID liveLessonUuid, UUID draftLessonUuid, ContentIdMap clonedContent) {
+    private void cloneAssignments(UUID liveLessonUuid, UUID draftLessonUuid, ContentIdMap clonedContent, CloneMode mode) {
         for (Assignment liveAssignment : assignmentRepository.findByLessonUuid(liveLessonUuid)) {
+            if (mode == CloneMode.COPY && liveAssignment.getScope() == AssignmentScope.CLASS_CLONE) {
+                continue;
+            }
             Assignment draftAssignment = new Assignment();
             copyAssignmentFields(liveAssignment, draftAssignment);
             draftAssignment.setLessonUuid(draftLessonUuid);
-            draftAssignment.setSourceAssignmentUuid(liveAssignment.getUuid());
+            if (mode == CloneMode.DRAFT) {
+                draftAssignment.setSourceAssignmentUuid(liveAssignment.getUuid());
+            }
             draftAssignment = assignmentRepository.save(draftAssignment);
             clonedContent.assignments().put(liveAssignment.getUuid(), draftAssignment.getUuid());
 
             // Attachments carry no learner references, so they are copied wholesale and
-            // replaced wholesale on promotion.
+            // replaced wholesale on promotion. They are stored files, so a copy leaves them out.
+            if (mode == CloneMode.COPY) {
+                continue;
+            }
             for (AssignmentAttachment liveAttachment :
                     assignmentAttachmentRepository.findByAssignmentUuid(liveAssignment.getUuid())) {
                 AssignmentAttachment copy = new AssignmentAttachment();
@@ -310,42 +397,54 @@ public class CourseDraftServiceImpl implements CourseDraftService {
         }
     }
 
-    private void cloneAssessments(UUID liveCourseUuid, UUID draftCourseUuid, ContentIdMap clonedContent) {
+    private void cloneAssessments(UUID liveCourseUuid, UUID draftCourseUuid, ContentIdMap clonedContent, CloneMode mode) {
         for (CourseAssessment liveAssessment :
                 assessmentRepository.findByCourseUuidOrderByCreatedDateAsc(liveCourseUuid)) {
             CourseAssessment draftAssessment = new CourseAssessment();
             copyAssessmentFields(liveAssessment, draftAssessment);
             draftAssessment.setCourseUuid(draftCourseUuid);
-            draftAssessment.setSourceAssessmentUuid(liveAssessment.getUuid());
+            if (mode == CloneMode.DRAFT) {
+                draftAssessment.setSourceAssessmentUuid(liveAssessment.getUuid());
+            }
             draftAssessment = assessmentRepository.save(draftAssessment);
 
             for (CourseAssessmentLineItem liveItem :
                     lineItemRepository.findByCourseAssessmentUuidOrderByDisplayOrderAscCreatedDateAsc(liveAssessment.getUuid())) {
+                // Line items bound to a class's scheduled instance belong to that class, not the course.
+                if (mode == CloneMode.COPY && liveItem.getScheduledInstanceUuid() != null) {
+                    continue;
+                }
                 CourseAssessmentLineItem draftItem = new CourseAssessmentLineItem();
                 copyLineItemFields(liveItem, draftItem, clonedContent);
                 draftItem.setCourseAssessmentUuid(draftAssessment.getUuid());
-                draftItem.setSourceLineItemUuid(liveItem.getUuid());
+                if (mode == CloneMode.DRAFT) {
+                    draftItem.setSourceLineItemUuid(liveItem.getUuid());
+                }
                 lineItemRepository.save(draftItem);
             }
         }
     }
 
-    private void cloneRequirements(UUID liveCourseUuid, UUID draftCourseUuid) {
+    private void cloneRequirements(UUID liveCourseUuid, UUID draftCourseUuid, CloneMode mode) {
         for (CourseRequirement live : requirementRepository.findByCourseUuid(liveCourseUuid)) {
             CourseRequirement copy = new CourseRequirement();
             copyRequirementFields(live, copy);
             copy.setCourseUuid(draftCourseUuid);
-            copy.setSourceRequirementUuid(live.getUuid());
+            if (mode == CloneMode.DRAFT) {
+                copy.setSourceRequirementUuid(live.getUuid());
+            }
             requirementRepository.save(copy);
         }
     }
 
-    private void cloneTrainingRequirements(UUID liveCourseUuid, UUID draftCourseUuid) {
+    private void cloneTrainingRequirements(UUID liveCourseUuid, UUID draftCourseUuid, CloneMode mode) {
         for (CourseTrainingRequirement live : trainingRequirementRepository.findByCourseUuid(liveCourseUuid)) {
             CourseTrainingRequirement copy = new CourseTrainingRequirement();
             copyTrainingRequirementFields(live, copy);
             copy.setCourseUuid(draftCourseUuid);
-            copy.setSourceRequirementUuid(live.getUuid());
+            if (mode == CloneMode.DRAFT) {
+                copy.setSourceRequirementUuid(live.getUuid());
+            }
             trainingRequirementRepository.save(copy);
         }
     }
@@ -354,6 +453,14 @@ public class CourseDraftServiceImpl implements CourseDraftService {
         for (CoursePrerequisite live : prerequisiteRepository.findByCourseUuidOrderByIdAsc(liveCourseUuid)) {
             prerequisiteRepository.save(new CoursePrerequisite(
                     draftCourseUuid, live.getPrerequisiteCourseUuid(), Boolean.TRUE.equals(live.getIsMandatory())));
+        }
+    }
+
+    /** Only a duplicate needs this: skill tags are not part of the draft-over-live tree. */
+    private void cloneSkills(UUID sourceCourseUuid, UUID targetCourseUuid) {
+        for (CourseSkill skill : courseSkillRepository.findByCourseUuidOrderByWeightDescIdAsc(sourceCourseUuid)) {
+            courseSkillRepository.save(new CourseSkill(
+                    targetCourseUuid, skill.getSkillUuid(), skill.getLevel(), skill.getWeight()));
         }
     }
 
