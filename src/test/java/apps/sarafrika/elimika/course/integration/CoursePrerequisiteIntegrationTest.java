@@ -1,6 +1,8 @@
 package apps.sarafrika.elimika.course.integration;
 
 import apps.sarafrika.elimika.course.service.CourseDraftService;
+import apps.sarafrika.elimika.course.service.CoursePendingEditService;
+import apps.sarafrika.elimika.course.service.CourseService;
 import apps.sarafrika.elimika.testsupport.SharedPostgres;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -22,6 +24,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -30,7 +33,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * {@code GET/PUT /api/v1/courses/{uuid}/prerequisites} end to end: owner-only writes, the validation
- * rules (self, cycle, foreign unpublished course) and the draft-over-live routing and promotion.
+ * rules (self, cycle, foreign unpublished course), the draft-over-live routing and promotion, and the rule
+ * that a course naming a not-yet-approved prerequisite cannot itself be approved.
  */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest
@@ -60,6 +64,8 @@ class CoursePrerequisiteIntegrationTest {
     @Autowired private MockMvc mockMvc;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private CourseDraftService courseDraftService;
+    @Autowired private CourseService courseService;
+    @Autowired private CoursePendingEditService coursePendingEditService;
     @MockitoBean private JwtDecoder jwtDecoder;
 
     private UUID ownerCreator;
@@ -227,6 +233,43 @@ class CoursePrerequisiteIntegrationTest {
                 "SELECT uuid FROM course_pending_edits WHERE course_uuid = ? AND status = 'pending'", UUID.class, live);
         courseDraftService.promote(live, pendingEdit);
         assertThat(count(live)).isZero();
+    }
+
+    @Test
+    @DisplayName("an own draft can be a prerequisite, but the course is approved only once the prerequisite is")
+    void draftPrerequisiteBlocksApproval() throws Exception {
+        UUID prior = course(ownerCreator, "draft", false);
+        UUID course = course(ownerCreator, "published", false);
+        putPrerequisites(OWNER, course, body(prior, true)).andExpect(status().isOk());
+        String priorName = jdbc.queryForObject("SELECT name FROM courses WHERE uuid = ?", String.class, prior);
+
+        assertThatThrownBy(() -> courseService.approveCourse(course, "ok"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining(priorName);
+        assertThat(jdbc.queryForObject("SELECT admin_approved FROM courses WHERE uuid = ?", Boolean.class, course))
+                .isFalse();
+
+        jdbc.update("UPDATE courses SET status = 'published', active = true WHERE uuid = ?", prior);
+        courseService.approveCourse(prior, "ok");
+        courseService.approveCourse(course, "ok");
+        assertThat(jdbc.queryForObject("SELECT admin_approved FROM courses WHERE uuid = ?", Boolean.class, course))
+                .isTrue();
+    }
+
+    @Test
+    @DisplayName("an edit adding a draft prerequisite to a live course is approved only once the prerequisite is")
+    void draftPrerequisiteBlocksEditApproval() throws Exception {
+        UUID prior = course(ownerCreator, "draft", false);
+        UUID live = course(ownerCreator, "published", true);
+        putPrerequisites(OWNER, live, body(prior, true)).andExpect(status().isOk());
+
+        assertThatThrownBy(() -> coursePendingEditService.approve(live, "ok"))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(count(live)).isZero();
+
+        jdbc.update("UPDATE courses SET admin_approved = true WHERE uuid = ?", prior);
+        coursePendingEditService.approve(live, "ok");
+        assertThat(count(live)).isEqualTo(1);
     }
 
     // ----------------------------------------------------------------- plumbing
