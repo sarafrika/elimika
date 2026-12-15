@@ -1,6 +1,7 @@
 package apps.sarafrika.elimika.course.service.impl;
 
 import apps.sarafrika.elimika.course.internal.CourseAssessmentWeightRule;
+import apps.sarafrika.elimika.course.internal.CoursePrerequisiteApprovalRule;
 import apps.sarafrika.elimika.shared.exceptions.DuplicateResourceException;
 import apps.sarafrika.elimika.shared.exceptions.ResourceNotFoundException;
 import apps.sarafrika.elimika.course.dto.CourseDTO;
@@ -93,6 +94,7 @@ public class CourseServiceImpl implements CourseService {
     private final ContentModerationHistoryService contentModerationHistoryService;
     private final CourseDraftService courseDraftService;
     private final CourseAssessmentWeightRule courseAssessmentWeightRule;
+    private final CoursePrerequisiteApprovalRule coursePrerequisiteApprovalRule;
     private final CoursePendingEditService coursePendingEditService;
     private final DomainSecurityService domainSecurityService;
     private final CourseSecuritySpi courseSecurityService;
@@ -636,6 +638,7 @@ public class CourseServiceImpl implements CourseService {
                         String.format(COURSE_NOT_FOUND_TEMPLATE, uuid)));
 
         if (!Boolean.TRUE.equals(course.getAdminApproved())) {
+            coursePrerequisiteApprovalRule.enforce(uuid);
             course.setAdminApproved(true);
             courseRepository.save(course);
             contentModerationHistoryService.record(ModerationContentType.COURSE, uuid, ModerationAction.APPROVED, reason);
