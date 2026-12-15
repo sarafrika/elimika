@@ -1,3 +1,11 @@
+# [2.204.0](https://github.com/sarafrika/elimika/compare/v2.203.0...v2.204.0) (2026-12-15)
+
+
+### Features
+
+* **course:** duplicate a course into a new draft course ([#279](https://github.com/sarafrika/elimika/issues/279)) ([adde371](https://github.com/sarafrika/elimika/commit/adde371ae515e51543041ec9df456b2dab05f35e))
+* **course:** require approved prerequisite courses before a course is approved ([#280](https://github.com/sarafrika/elimika/issues/280)) ([5ebc7bc](https://github.com/sarafrika/elimika/commit/5ebc7bc857ef7a57bdc6418c9500b7176df47535))
+
 # [2.203.0](https://github.com/sarafrika/elimika/compare/v2.202.0...v2.203.0) (2026-12-03)
 
 
