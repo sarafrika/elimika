@@ -1,0 +1,80 @@
+package apps.sarafrika.elimika.course.controller;
+
+import apps.sarafrika.elimika.course.dto.CourseLearningOutcomeDTO;
+import apps.sarafrika.elimika.course.dto.CourseLearningOutcomesRequest;
+import apps.sarafrika.elimika.course.service.CourseLearningOutcomeService;
+import apps.sarafrika.elimika.shared.dto.ApiResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * A course's learning outcomes, edited as one ordered list in the course editor. Each links a competency
+ * and the rubrics that evidence it; those rubrics are the ones assessment components may attach.
+ */
+@RestController
+@RequestMapping(CourseLearningOutcomeController.API_ROOT_PATH)
+@RequiredArgsConstructor
+@Tag(name = "Course Learning Outcomes",
+        description = "Outcomes of a course, each linked to a competency and the rubrics that evidence it")
+public class CourseLearningOutcomeController {
+
+    public static final String API_ROOT_PATH = "/api/v1/courses";
+
+    private final CourseLearningOutcomeService courseLearningOutcomeService;
+
+    @Operation(
+            operationId = "getCourseLearningOutcomes",
+            summary = "List a course's learning outcomes",
+            description = """
+                    In display order. Readable by anyone who can read the course; a course the caller may not read
+                    answers 404. Anonymous visitors may read the outcomes of a public course (published, active,
+                    admin-approved).
+
+                    On a live course with a pending edit this returns the live list. The author reads the proposed
+                    list from the draft course (`draft_course_uuid` on the pending edit).
+                    """)
+    @GetMapping("/{uuid}/learning-outcomes")
+    public ResponseEntity<ApiResponse<List<CourseLearningOutcomeDTO>>> getLearningOutcomes(@PathVariable UUID uuid) {
+        return ResponseEntity.ok(ApiResponse.success(
+                courseLearningOutcomeService.getOutcomes(uuid), "Course learning outcomes retrieved successfully"));
+    }
+
+    @Operation(
+            operationId = "replaceCourseLearningOutcomes",
+            summary = "Replace a course's learning outcomes",
+            description = """
+                    Replaces the whole ordered list; an empty list clears it. Course owner only.
+
+                    Every outcome needs a description and a competency (`skill_uuid`, from GET /api/v1/skills). An
+                    unknown skill, a newly linked retired skill, an unknown rubric or a rubric listed twice on one
+                    outcome answers 400. Pass an outcome's `uuid` to keep its identifier.
+
+                    The course's `objectives` text is rewritten from the list. The rubrics linked here are the only
+                    ones an assessment component or line item of the course may newly attach.
+
+                    On a live, approved course the change lands on the course's draft and goes through review like
+                    any other edit; the response is then the draft's list, and `course_uuid` is the draft.
+                    """)
+    @PreAuthorize("@courseSecurityService.isCourseOwner(#uuid)")
+    @PutMapping("/{uuid}/learning-outcomes")
+    public ResponseEntity<ApiResponse<List<CourseLearningOutcomeDTO>>> replaceLearningOutcomes(
+            @PathVariable UUID uuid,
+            @Valid @RequestBody CourseLearningOutcomesRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(
+                courseLearningOutcomeService.replaceOutcomes(uuid, request),
+                "Course learning outcomes updated successfully"));
+    }
+}

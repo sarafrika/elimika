@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -119,15 +120,19 @@ public interface AssessmentRubricRepository extends JpaRepository<AssessmentRubr
      */
     long countByCourseCreatorUuidAndIsActiveTrue(UUID courseCreatorUuid);
 
+    List<AssessmentRubric> findByUuidIn(Collection<UUID> uuids);
+
     /**
-     * The courses that use a rubric: through a course-rubric association, a course assessment or one
-     * of its line items, or an assignment or quiz in one of the course's lessons.
+     * The courses that use a rubric: through a course-rubric association, a learning outcome, a course
+     * assessment or one of its line items, or an assignment or quiz in one of the course's lessons.
      *
      * @param rubricUuid the rubric
      * @return the UUIDs of the courses using it
      */
     @Query(value = """
             SELECT course_uuid FROM course_rubric_associations WHERE rubric_uuid = :rubricUuid
+            UNION
+            SELECT course_uuid FROM course_learning_outcomes WHERE rubric_uuids @> ARRAY[CAST(:rubricUuid AS uuid)]
             UNION
             SELECT course_uuid FROM course_assessments WHERE rubric_uuids @> ARRAY[CAST(:rubricUuid AS uuid)]
             UNION
@@ -146,12 +151,13 @@ public interface AssessmentRubricRepository extends JpaRepository<AssessmentRubr
     List<UUID> findCourseUuidsUsingRubric(@Param("rubricUuid") UUID rubricUuid);
 
     /**
-     * Whether an assessment component or line item marks work against the rubric. Their rubric lists
-     * are arrays without a foreign key, so deletion checks this instead.
+     * Whether an assessment component or line item marks work against the rubric, or a learning outcome
+     * links it. Their rubric lists are arrays without a foreign key, so deletion checks this instead.
      */
     @Query(value = """
             SELECT EXISTS (SELECT 1 FROM course_assessments WHERE rubric_uuids @> ARRAY[CAST(:rubricUuid AS uuid)])
                 OR EXISTS (SELECT 1 FROM course_assessment_line_items WHERE rubric_uuids @> ARRAY[CAST(:rubricUuid AS uuid)])
+                OR EXISTS (SELECT 1 FROM course_learning_outcomes WHERE rubric_uuids @> ARRAY[CAST(:rubricUuid AS uuid)])
             """, nativeQuery = true)
     boolean isUsedByCourseAssessments(@Param("rubricUuid") UUID rubricUuid);
 }

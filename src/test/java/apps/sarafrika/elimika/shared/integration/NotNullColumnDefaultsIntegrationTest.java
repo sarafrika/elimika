@@ -75,7 +75,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({CourseAssessmentServiceImpl.class, GenericSpecificationBuilder.class,
+@Import({apps.sarafrika.elimika.course.internal.OutcomeLinkedRubrics.class, CourseAssessmentServiceImpl.class, GenericSpecificationBuilder.class,
         NotNullColumnDefaultsIntegrationTest.TestConfig.class})
 // Each class gets its own database; a cached context must not outlive it.
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)

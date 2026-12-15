@@ -1,6 +1,7 @@
 package apps.sarafrika.elimika.course.service.impl;
 
 import apps.sarafrika.elimika.course.internal.EffectiveRubrics;
+import apps.sarafrika.elimika.course.internal.OutcomeLinkedRubrics;
 import apps.sarafrika.elimika.course.repository.AssessmentRubricRepository;
 import apps.sarafrika.elimika.shared.exceptions.ResourceNotFoundException;
 import apps.sarafrika.elimika.shared.utils.GenericSpecificationBuilder;
@@ -20,6 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -34,6 +36,7 @@ public class CourseAssessmentServiceImpl implements CourseAssessmentService {
     private final GenericSpecificationBuilder<CourseAssessment> specificationBuilder;
     private final CourseGradeBookService courseGradeBookService;
     private final AssessmentRubricRepository assessmentRubricRepository;
+    private final OutcomeLinkedRubrics outcomeLinkedRubrics;
 
     private static final String COURSE_ASSESSMENT_NOT_FOUND_TEMPLATE = "Course assessment with ID %s not found";
 
@@ -47,6 +50,7 @@ public class CourseAssessmentServiceImpl implements CourseAssessmentService {
         validateCourseWeight(courseUuid, null, courseAssessment.getWeightPercentage());
         validateAttendanceConfiguration(courseUuid, null, courseAssessment);
         EffectiveRubrics.requireValid(courseAssessment.getRubricUuids(), assessmentRubricRepository);
+        outcomeLinkedRubrics.requireLinked(courseUuid, courseAssessment.getRubricUuids(), List.of());
 
         // Set defaults
         if (courseAssessment.getIsRequired() == null) {
@@ -85,12 +89,14 @@ public class CourseAssessmentServiceImpl implements CourseAssessmentService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         String.format(COURSE_ASSESSMENT_NOT_FOUND_TEMPLATE, uuid)));
 
+        List<UUID> attachedRubricUuids = List.copyOf(existingCourseAssessment.getRubricUuids());
         updateCourseAssessmentFields(existingCourseAssessment, courseAssessmentDTO);
         existingCourseAssessment.setCourseUuid(courseUuid);
         validateCourseWeight(courseUuid, uuid, existingCourseAssessment.getWeightPercentage());
         validateAttendanceConfiguration(courseUuid, uuid, existingCourseAssessment);
         validateAggregationConfiguration(existingCourseAssessment);
         EffectiveRubrics.requireValid(existingCourseAssessment.getRubricUuids(), assessmentRubricRepository);
+        outcomeLinkedRubrics.requireLinked(courseUuid, existingCourseAssessment.getRubricUuids(), attachedRubricUuids);
 
         CourseAssessment updatedCourseAssessment = courseAssessmentRepository.save(existingCourseAssessment);
         courseGradeBookService.recalculateCourseAssessment(courseUuid, uuid);

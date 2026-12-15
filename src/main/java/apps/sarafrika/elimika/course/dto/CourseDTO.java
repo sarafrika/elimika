@@ -149,10 +149,10 @@ public record CourseDTO(
         @Schema(
                 description = "**[OPTIONAL]** Learning objectives and goals students will achieve upon completion.",
                 example = "Master advanced Java features, understand design patterns, implement enterprise solutions",
-                maxLength = 1000,
+                maxLength = 30000,
                 requiredMode = Schema.RequiredMode.NOT_REQUIRED
         )
-        @Size(max = 1000, message = "Objectives must not exceed 1000 characters")
+        @Size(max = 30000, message = "Objectives must not exceed 30000 characters")
         @JsonProperty("objectives")
         String objectives,
 
