@@ -1,3 +1,10 @@
+## [2.204.1](https://github.com/sarafrika/elimika/compare/v2.204.0...v2.204.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **course:** let a training method be priced hourly, daily or both ([#283](https://github.com/sarafrika/elimika/issues/283)) ([f2d506a](https://github.com/sarafrika/elimika/commit/f2d506a0e75638d719f0a39e06f4ade9e02d7b9a))
+
 # [2.204.0](https://github.com/sarafrika/elimika/compare/v2.203.0...v2.204.0) (2026-12-15)
 
 
