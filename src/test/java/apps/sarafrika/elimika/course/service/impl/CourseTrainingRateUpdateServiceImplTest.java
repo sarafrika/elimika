@@ -244,14 +244,14 @@ class CourseTrainingRateUpdateServiceImplTest {
     @DisplayName("the proposed card is validated exactly like an application's card")
     void proposalsReuseCardValidation() {
         actAsInstructor();
-        CourseTrainingRateCardDTO partial = new CourseTrainingRateCardDTO("KES",
-                null, null, new BigDecimal("3000"), null,
+        CourseTrainingRateCardDTO empty = new CourseTrainingRateCardDTO("KES",
+                null, null, null, null,
                 null, null, null, null);
 
         assertThatThrownBy(() -> service.submitRateUpdate(courseUuid, application.getUuid(),
-                new TrainingRateUpdateRequest(partial, null)))
+                new TrainingRateUpdateRequest(empty, null)))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("group_online_daily_rate");
+                .hasMessageContaining("At least one training method must be offered");
         assertThatThrownBy(() -> service.submitRateUpdate(courseUuid, application.getUuid(),
                 new TrainingRateUpdateRequest(groupOnlineCard("1500"), null)))
                 .isInstanceOf(IllegalArgumentException.class)
