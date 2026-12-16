@@ -405,6 +405,10 @@ class ChildSignInIntegrationTest {
         mockMvc.perform(post(signInPath(studentUuid)).with(as(PARENT_SUBJECT))
                         .contentType(MediaType.APPLICATION_JSON).content(signIn("wanjiru@example.com")))
                 .andExpect(status().isCreated());
+        // The confirmation email goes out from an after-commit listener on another thread. Wait for it, or it
+        // can call the mock while a test is stubbing it (UnfinishedStubbingException, or a lost stub).
+        verify(keycloakUserService, timeout(5_000)).sendRequiredActionEmail(eq(CHILD_KEYCLOAK_ID), any(),
+                anyString(), any(), any(), any());
     }
 
     private static String passwordPath(UUID studentUuid) {
