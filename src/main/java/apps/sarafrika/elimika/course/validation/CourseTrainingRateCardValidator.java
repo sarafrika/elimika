@@ -5,10 +5,10 @@ import apps.sarafrika.elimika.course.util.enums.TrainingRateCell;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
-import java.util.List;
 
 /**
- * A method is offered when either basis is priced; an offered method prices both hourly and daily at or above the minimum fee.
+ * A method is offered when either basis is priced; it may be priced hourly, daily or both, and every
+ * priced basis must be above zero and at least the minimum fee. An unpriced basis is simply not offered.
  */
 @Component
 public class CourseTrainingRateCardValidator {
@@ -20,30 +20,23 @@ public class CourseTrainingRateCardValidator {
         BigDecimal floor = minimumTrainingFee != null ? minimumTrainingFee : BigDecimal.ZERO;
 
         boolean offersAMethod = false;
-        for (List<TrainingRateCell> method : TrainingRateCell.METHODS) {
-            if (method.stream().allMatch(cell -> cell.read(rateCard) == null)) {
-                continue;
-            }
-            offersAMethod = true;
-            for (TrainingRateCell cell : method) {
-                validateOfferedCell(cell, cell.read(rateCard), floor);
+        for (TrainingRateCell cell : TrainingRateCell.values()) {
+            BigDecimal value = cell.read(rateCard);
+            if (value != null) {
+                offersAMethod = true;
+                validatePricedCell(cell, value, floor);
             }
         }
         if (!offersAMethod) {
             throw new IllegalArgumentException(
-                    "At least one training method must be offered, with its hourly and daily rates");
+                    "At least one training method must be offered, with an hourly or daily rate");
         }
     }
 
-    private void validateOfferedCell(TrainingRateCell cell, BigDecimal value, BigDecimal floor) {
-        if (value == null) {
-            throw new IllegalArgumentException(String.format(
-                    "%s is required because %s training is offered; price both bases or leave both empty",
-                    cell.fieldName(), cell.methodLabel()));
-        }
+    private void validatePricedCell(TrainingRateCell cell, BigDecimal value, BigDecimal floor) {
         if (value.signum() <= 0) {
             throw new IllegalArgumentException(String.format(
-                    "%s must be greater than zero; leave every %s rate empty when that method is not offered",
+                    "%s must be greater than zero; leave it empty when %s training is not offered on that basis",
                     cell.fieldName(), cell.methodLabel()));
         }
         if (value.compareTo(floor) < 0) {

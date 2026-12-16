@@ -6,7 +6,7 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.function.Function;
 
-/** The eight cells of a rate card, grouped into four methods (format x location); a method is offered when any basis is priced. */
+/** The eight cells of a rate card, grouped into four methods (format x location); a method is offered when any basis is priced, and may be priced on one basis or both. */
 public enum TrainingRateCell {
     PRIVATE_ONLINE_HOURLY("private_online_hourly_rate", "private online", CourseTrainingRateCardDTO::privateOnlineHourlyRate),
     PRIVATE_ONLINE_DAILY("private_online_daily_rate", "private online", CourseTrainingRateCardDTO::privateOnlineDailyRate),

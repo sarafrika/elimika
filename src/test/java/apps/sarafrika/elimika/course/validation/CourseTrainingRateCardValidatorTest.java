@@ -55,16 +55,25 @@ class CourseTrainingRateCardValidatorTest {
         assertThatCode(() -> validator.validateAgainstMinimum(card(cells), FLOOR)).doesNotThrowAnyException();
     }
 
-    @ParameterizedTest(name = "{0} missing from its offered method is rejected")
+    @ParameterizedTest(name = "{0} priced alone is a valid card")
     @EnumSource(TrainingRateCell.class)
-    void aPartiallyPricedMethodIsRejected(TrainingRateCell missing) {
-        Map<TrainingRateCell, BigDecimal> cells = fullMethodOf(missing, "2500");
-        cells.remove(missing);
+    void eachBasisCanBePricedAlone(TrainingRateCell only) {
+        Map<TrainingRateCell, BigDecimal> cells = new EnumMap<>(TrainingRateCell.class);
+        cells.put(only, new BigDecimal("2500"));
+
+        assertThatCode(() -> validator.validateAgainstMinimum(card(cells), FLOOR)).doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest(name = "{0} priced alone below the minimum is rejected")
+    @EnumSource(TrainingRateCell.class)
+    void aLoneRateBelowTheFloorIsRejected(TrainingRateCell only) {
+        Map<TrainingRateCell, BigDecimal> cells = new EnumMap<>(TrainingRateCell.class);
+        cells.put(only, new BigDecimal("1999.99"));
 
         assertThatThrownBy(() -> validator.validateAgainstMinimum(card(cells), FLOOR))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining(missing.fieldName())
-                .hasMessageContaining("is required");
+                .hasMessageContaining(only.fieldName())
+                .hasMessageContaining("minimum training fee");
     }
 
     @ParameterizedTest(name = "{0} below the minimum is rejected")
