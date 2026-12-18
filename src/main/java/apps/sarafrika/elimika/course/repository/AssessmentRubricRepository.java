@@ -132,7 +132,9 @@ public interface AssessmentRubricRepository extends JpaRepository<AssessmentRubr
     @Query(value = """
             SELECT course_uuid FROM course_rubric_associations WHERE rubric_uuid = :rubricUuid
             UNION
-            SELECT course_uuid FROM course_learning_outcomes WHERE rubric_uuids @> ARRAY[CAST(:rubricUuid AS uuid)]
+            SELECT o.course_uuid FROM course_learning_outcome_competencies k
+                JOIN course_learning_outcomes o ON o.uuid = k.outcome_uuid
+                WHERE k.rubric_uuids @> ARRAY[CAST(:rubricUuid AS uuid)]
             UNION
             SELECT course_uuid FROM course_assessments WHERE rubric_uuids @> ARRAY[CAST(:rubricUuid AS uuid)]
             UNION
@@ -151,13 +153,14 @@ public interface AssessmentRubricRepository extends JpaRepository<AssessmentRubr
     List<UUID> findCourseUuidsUsingRubric(@Param("rubricUuid") UUID rubricUuid);
 
     /**
-     * Whether an assessment component or line item marks work against the rubric, or a learning outcome
-     * links it. Their rubric lists are arrays without a foreign key, so deletion checks this instead.
+     * Whether an assessment component or line item marks work against the rubric, or a competency of a
+     * learning outcome links it. Their rubric lists are arrays without a foreign key, so deletion checks
+     * this instead.
      */
     @Query(value = """
             SELECT EXISTS (SELECT 1 FROM course_assessments WHERE rubric_uuids @> ARRAY[CAST(:rubricUuid AS uuid)])
                 OR EXISTS (SELECT 1 FROM course_assessment_line_items WHERE rubric_uuids @> ARRAY[CAST(:rubricUuid AS uuid)])
-                OR EXISTS (SELECT 1 FROM course_learning_outcomes WHERE rubric_uuids @> ARRAY[CAST(:rubricUuid AS uuid)])
+                OR EXISTS (SELECT 1 FROM course_learning_outcome_competencies WHERE rubric_uuids @> ARRAY[CAST(:rubricUuid AS uuid)])
             """, nativeQuery = true)
     boolean isUsedByCourseAssessments(@Param("rubricUuid") UUID rubricUuid);
 }

@@ -112,6 +112,7 @@ class CourseSnapshotCoverageTest {
     @Mock private CourseTrainingRequirementRepository trainingRequirementRepository;
     @Mock private apps.sarafrika.elimika.course.repository.CoursePrerequisiteRepository prerequisiteRepository;
     @Mock private apps.sarafrika.elimika.course.repository.CourseLearningOutcomeRepository learningOutcomeRepository;
+    @Mock private apps.sarafrika.elimika.course.repository.CourseLearningOutcomeCompetencyRepository learningOutcomeCompetencyRepository;
     @Mock private apps.sarafrika.elimika.skills.spi.SkillLookupService skillLookupService;
     @Mock private AssessmentRubricRepository assessmentRubricRepository;
     @Mock private RubricCriteriaRepository rubricCriteriaRepository;

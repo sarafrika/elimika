@@ -35,8 +35,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * {@code GET/PUT /api/v1/courses/{uuid}/learning-outcomes} end to end, and the rule it feeds: an assessment
- * component or line item may newly attach only rubrics linked to one of the course's outcomes.
+ * {@code GET/PUT /api/v1/courses/{uuid}/learning-outcomes} end to end: outcome → competencies → rubrics, and
+ * the rule it feeds: an assessment component or line item may newly attach only rubrics of the course's
+ * master rubric, the rubrics linked by a competency of one of its outcomes.
  */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest
@@ -74,9 +75,9 @@ class CourseLearningOutcomeIntegrationTest {
 
     @BeforeEach
     void seed() {
-        jdbc.execute("TRUNCATE course_learning_outcomes, course_assessment_line_items, course_assessments, "
-                + "course_pending_edits, course_version_snapshots, courses, assessment_rubrics, skills, "
-                + "course_creators, user_domain_mapping, users RESTART IDENTITY CASCADE");
+        jdbc.execute("TRUNCATE course_learning_outcome_competencies, course_learning_outcomes, "
+                + "course_assessment_line_items, course_assessments, course_pending_edits, course_version_snapshots, "
+                + "courses, assessment_rubrics, skills, course_creators, user_domain_mapping, users RESTART IDENTITY CASCADE");
         UUID ownerUser = user(OWNER);
         grantDomain(ownerUser, "course_creator");
         ownerCreator = courseCreator(ownerUser);
@@ -86,44 +87,60 @@ class CourseLearningOutcomeIntegrationTest {
     }
 
     @Test
-    @DisplayName("the owner replaces the list; it reads back with names and rewrites objectives")
+    @DisplayName("the owner replaces the list; it reads back as outcome → competencies → rubrics and rewrites objectives")
     void ownerReplacesAndReads() throws Exception {
         UUID course = course("draft", false);
         UUID scales = rubric("Scales");
         UUID recital = rubric("Recital");
 
         putOutcomes(OWNER, course, body(
-                outcome("Play scales & arpeggios", technique, scales, recital),
-                outcome("Read <simple> notation", musicianship)))
+                outcome("Play scales & arpeggios", competency(technique, scales, recital), competency(musicianship)),
+                outcome("Read <simple> notation", competency(musicianship, recital))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.length()").value(2));
 
         mockMvc.perform(get(url(course)).with(jwt(OWNER)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].description").value("Play scales & arpeggios"))
-                .andExpect(jsonPath("$.data[0].skill_name").value("Piano technique"))
-                .andExpect(jsonPath("$.data[0].rubric_uuids[1]").value(recital.toString()))
-                .andExpect(jsonPath("$.data[0].rubrics[0].title").value("Scales"))
                 .andExpect(jsonPath("$.data[0].display_order").value(1))
-                .andExpect(jsonPath("$.data[1].rubric_uuids.length()").value(0));
+                .andExpect(jsonPath("$.data[0].competencies.length()").value(2))
+                .andExpect(jsonPath("$.data[0].competencies[0].skill_name").value("Piano technique"))
+                .andExpect(jsonPath("$.data[0].competencies[0].display_order").value(1))
+                .andExpect(jsonPath("$.data[0].competencies[0].rubric_uuids[1]").value(recital.toString()))
+                .andExpect(jsonPath("$.data[0].competencies[0].rubrics[0].title").value("Scales"))
+                .andExpect(jsonPath("$.data[0].competencies[1].skill_name").value("Musicianship"))
+                .andExpect(jsonPath("$.data[0].competencies[1].rubric_uuids.length()").value(0))
+                .andExpect(jsonPath("$.data[1].competencies[0].rubrics[0].title").value("Recital"));
 
         assertThat(objectives(course))
                 .isEqualTo("<ul><li>Play scales &amp; arpeggios</li><li>Read &lt;simple&gt; notation</li></ul>");
 
-        // A kept uuid keeps its row; an empty list clears the outcomes and the objectives.
+        // A kept uuid keeps its row, on the outcome and on the competency; an unnamed competency of a skill the
+        // outcome already has reuses that row. An empty list clears the outcomes and the objectives.
         String first = jdbc.queryForObject("SELECT uuid FROM course_learning_outcomes WHERE course_uuid = ? "
                 + "AND display_order = 1", String.class, course);
+        String firstCompetency = jdbc.queryForObject("SELECT uuid FROM course_learning_outcome_competencies "
+                + "WHERE outcome_uuid = CAST(? AS uuid) AND display_order = 1", String.class, first);
         putOutcomes(OWNER, course, "{\"outcomes\": [{\"uuid\": \"" + first + "\", \"description\": \"Play scales\", "
-                + "\"skill_uuid\": \"" + technique + "\"}]}")
+                + "\"competencies\": [{\"skill_uuid\": \"" + musicianship + "\"}, {\"uuid\": \"" + firstCompetency
+                + "\", \"skill_uuid\": \"" + technique + "\", " + rubricsField(scales) + "}]}]}")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data[0].uuid").value(first));
+                .andExpect(jsonPath("$.data[0].uuid").value(first))
+                .andExpect(jsonPath("$.data[0].competencies[0].skill_name").value("Musicianship"))
+                .andExpect(jsonPath("$.data[0].competencies[1].uuid").value(firstCompetency))
+                .andExpect(jsonPath("$.data[0].competencies[1].rubric_uuids.length()").value(1));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM course_learning_outcome_competencies", Long.class))
+                .isEqualTo(2);
+
         putOutcomes(OWNER, course, "{\"outcomes\": []}").andExpect(status().isOk());
         assertThat(count(course)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM course_learning_outcome_competencies", Long.class))
+                .isZero();
         assertThat(objectives(course)).isNull();
     }
 
     @Test
-    @DisplayName("each outcome needs a known competency and known, distinct rubrics; writes are owner-only")
+    @DisplayName("each outcome needs known, distinct competencies with known, distinct rubrics; writes are owner-only")
     void validation() throws Exception {
         UUID course = course("draft", false);
         UUID scales = rubric("Scales");
@@ -131,26 +148,37 @@ class CourseLearningOutcomeIntegrationTest {
 
         putOutcomes(OWNER, course, "{\"outcomes\": [{\"description\": \"No competency\"}]}")
                 .andExpect(status().isBadRequest());
-        putOutcomes(OWNER, course, body(outcome("Unknown skill", UUID.randomUUID())))
+        putOutcomes(OWNER, course, "{\"outcomes\": [{\"description\": \"No competency\", \"competencies\": []}]}")
                 .andExpect(status().isBadRequest());
-        putOutcomes(OWNER, course, body(outcome("Retired skill", retired)))
+        putOutcomes(OWNER, course, body(outcome("Unknown skill", competency(UUID.randomUUID()))))
                 .andExpect(status().isBadRequest());
-        putOutcomes(OWNER, course, body(outcome("Unknown rubric", technique, UUID.randomUUID())))
+        putOutcomes(OWNER, course, body(outcome("Retired skill", competency(retired))))
+                .andExpect(status().isBadRequest());
+        putOutcomes(OWNER, course, body(outcome("Same skill twice", competency(technique), competency(technique))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(containsString("once")));
+        putOutcomes(OWNER, course, body(outcome("Unknown rubric", competency(technique, UUID.randomUUID()))))
                 .andExpect(status().isNotFound());
-        putOutcomes(OWNER, course, body(outcome("Twice", technique, scales, scales)))
+        putOutcomes(OWNER, course, body(outcome("Rubric twice", competency(technique, scales, scales))))
                 .andExpect(status().isBadRequest());
-        putOutcomes(OTHER_CREATOR, course, body(outcome("Not mine", technique)))
+        putOutcomes(OTHER_CREATOR, course, body(outcome("Not mine", competency(technique))))
                 .andExpect(status().isForbidden());
         assertThat(count(course)).isZero();
+
+        // The same competency may sit under two outcomes, and the same rubric under two competencies.
+        putOutcomes(OWNER, course, body(outcome("Play", competency(technique, scales)),
+                outcome("Perform", competency(technique, scales), competency(musicianship, scales))))
+                .andExpect(status().isOk());
+        assertThat(count(course)).isEqualTo(2);
     }
 
     @Test
-    @DisplayName("a component attaches only rubrics linked to an outcome; its existing rubrics stay valid")
+    @DisplayName("a component attaches only rubrics of the master rubric; its existing rubrics stay valid")
     void componentRubricsComeFromOutcomes() throws Exception {
         UUID course = course("draft", false);
         UUID scales = rubric("Scales");
         UUID recital = rubric("Recital");
-        putOutcomes(OWNER, course, body(outcome("Play scales", technique, scales))).andExpect(status().isOk());
+        putOutcomes(OWNER, course, body(outcome("Play scales", competency(technique, scales)))).andExpect(status().isOk());
 
         createComponent(course, recital)
                 .andExpect(status().isBadRequest())
@@ -169,7 +197,7 @@ class CourseLearningOutcomeIntegrationTest {
     }
 
     @Test
-    @DisplayName("a line item may repeat its component's rubrics but not attach an unlinked one")
+    @DisplayName("a line item may repeat its component's rubrics but not attach one outside the master rubric")
     void lineItemRubricsComeFromOutcomes() throws Exception {
         UUID course = course("draft", false);
         UUID scales = rubric("Scales");
@@ -182,7 +210,9 @@ class CourseLearningOutcomeIntegrationTest {
         createLineItem(course, component, scales).andExpect(status().isCreated());
         createLineItem(course, component, recital).andExpect(status().isBadRequest());
 
-        putOutcomes(OWNER, course, body(outcome("Perform", technique, recital))).andExpect(status().isOk());
+        // Linking the rubric under a second competency of the outcome is enough.
+        putOutcomes(OWNER, course, body(outcome("Perform", competency(technique), competency(musicianship, recital))))
+                .andExpect(status().isOk());
         createLineItem(course, component, recital).andExpect(status().isCreated());
     }
 
@@ -192,7 +222,7 @@ class CourseLearningOutcomeIntegrationTest {
         UUID live = course("published", true);
         UUID scales = rubric("Scales");
 
-        putOutcomes(OWNER, live, body(outcome("Play scales", technique, scales)))
+        putOutcomes(OWNER, live, body(outcome("Play scales", competency(technique, scales), competency(musicianship))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].course_uuid").value(not(live.toString())));
         assertThat(count(live)).isZero();
@@ -208,19 +238,26 @@ class CourseLearningOutcomeIntegrationTest {
         courseDraftService.promote(live, pendingEdit);
 
         assertThat(count(live)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM course_learning_outcome_competencies k "
+                + "JOIN course_learning_outcomes o ON o.uuid = k.outcome_uuid WHERE o.course_uuid = ?", Long.class, live))
+                .isEqualTo(2);
         assertThat(objectives(live)).isEqualTo("<ul><li>Play scales</li></ul>");
-        assertThat(jdbc.queryForObject("SELECT snapshot -> 'learning_outcomes' -> 0 ->> 'skill_uuid' "
+        assertThat(jdbc.queryForObject("SELECT snapshot ->> 'schema_version' FROM course_version_snapshots "
+                + "WHERE course_uuid = ?", String.class, live)).isEqualTo("6");
+        assertThat(jdbc.queryForObject("SELECT snapshot -> 'learning_outcomes' -> 0 -> 'competencies' -> 0 ->> 'skill_uuid' "
                 + "FROM course_version_snapshots WHERE course_uuid = ?", String.class, live)).isEqualTo(technique.toString());
+        assertThat(jdbc.queryForObject("SELECT snapshot -> 'learning_outcomes' -> 0 -> 'competencies' -> 0 -> 'rubric_uuids' ->> 0 "
+                + "FROM course_version_snapshots WHERE course_uuid = ?", String.class, live)).isEqualTo(scales.toString());
         assertThat(jdbc.queryForObject("SELECT snapshot -> 'rubrics' -> 0 ->> 'uuid' "
                 + "FROM course_version_snapshots WHERE course_uuid = ?", String.class, live)).isEqualTo(scales.toString());
     }
 
     @Test
-    @DisplayName("a rubric linked to an outcome cannot be deleted")
+    @DisplayName("a rubric linked by a competency cannot be deleted")
     void linkedRubricCannotBeDeleted() throws Exception {
         UUID course = course("draft", false);
         UUID scales = rubric("Scales");
-        putOutcomes(OWNER, course, body(outcome("Play scales", technique, scales))).andExpect(status().isOk());
+        putOutcomes(OWNER, course, body(outcome("Play scales", competency(technique, scales)))).andExpect(status().isOk());
 
         assertThatThrownBy(() -> assessmentRubricService.deleteAssessmentRubric(scales))
                 .isInstanceOf(IllegalStateException.class);
@@ -258,9 +295,13 @@ class CourseLearningOutcomeIntegrationTest {
                 + "]";
     }
 
-    private static String outcome(String description, UUID skill, UUID... rubrics) {
-        return "{\"description\": \"" + description.replace("\"", "\\\"") + "\", \"skill_uuid\": \"" + skill + "\", "
-                + rubricsField(rubrics) + "}";
+    private static String competency(UUID skill, UUID... rubrics) {
+        return "{\"skill_uuid\": \"" + skill + "\", " + rubricsField(rubrics) + "}";
+    }
+
+    private static String outcome(String description, String... competencies) {
+        return "{\"description\": \"" + description.replace("\"", "\\\"") + "\", \"competencies\": ["
+                + String.join(",", competencies) + "]}";
     }
 
     private static String body(String... outcomes) {

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
@@ -19,8 +20,12 @@ import java.util.UUID;
                   "outcomes": [
                     {
                       "description": "Play a C major scale hands together",
-                      "skill_uuid": "0f8fad5b-d9cb-469f-a165-70867728950e",
-                      "rubric_uuids": ["7c9e6679-7425-40de-944b-e07fc1f90ae7"]
+                      "competencies": [
+                        {
+                          "skill_uuid": "0f8fad5b-d9cb-469f-a165-70867728950e",
+                          "rubric_uuids": ["7c9e6679-7425-40de-944b-e07fc1f90ae7"]
+                        }
+                      ]
                     }
                   ]
                 }
@@ -45,12 +50,27 @@ public record CourseLearningOutcomesRequest(
             @Size(max = 500, message = "An outcome must not exceed 500 characters")
             @JsonProperty("description") String description,
 
+            @Schema(description = "**[REQUIRED]** The competencies the outcome develops, in order, each a skill from "
+                    + "GET /api/v1/skills with the rubrics that evidence it. At least one.")
+            @NotEmpty(message = "competencies is required: link each outcome to at least one competency")
+            @Size(max = 10, message = "An outcome can develop at most 10 competencies")
+            @Valid
+            @JsonProperty("competencies") List<Competency> competencies
+    ) {
+    }
+
+    @Schema(name = "CourseLearningOutcomesRequestCompetency")
+    public record Competency(
+            @Schema(description = "**[OPTIONAL]** An existing competency link of this outcome to keep its identifier; "
+                    + "omit for a new one. A new link naming a skill the outcome already has reuses that link.")
+            @JsonProperty("uuid") UUID uuid,
+
             @Schema(description = "**[REQUIRED]** The competency: a skill from GET /api/v1/skills.")
-            @NotNull(message = "skill_uuid is required: link each outcome to a competency")
+            @NotNull(message = "skill_uuid is required on every competency")
             @JsonProperty("skill_uuid") UUID skillUuid,
 
-            @Schema(description = "**[OPTIONAL]** Rubrics that evidence the outcome, in order. Omit or [] for none.")
-            @Size(max = 20, message = "An outcome can link at most 20 rubrics")
+            @Schema(description = "**[OPTIONAL]** Rubrics that evidence the competency, in order. Omit or [] for none.")
+            @Size(max = 20, message = "A competency can link at most 20 rubrics")
             @JsonProperty("rubric_uuids") List<UUID> rubricUuids
     ) {
         public List<UUID> rubrics() {

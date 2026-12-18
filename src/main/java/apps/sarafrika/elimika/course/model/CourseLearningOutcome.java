@@ -7,16 +7,13 @@ import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.UUID;
 
 /**
- * What learners can do by the end of a course, the competency (a taxonomy skill) it develops, and the
- * rubrics that evidence it. Assessment components may newly attach only rubrics linked here.
+ * What learners can do by the end of a course. The competencies it develops, each with the rubrics
+ * that evidence it, are {@link CourseLearningOutcomeCompetency} rows. Assessment components may newly
+ * attach only rubrics linked through one of them.
  */
 @Entity
 @Table(name = "course_learning_outcomes")
@@ -31,28 +28,16 @@ public class CourseLearningOutcome extends BaseEntity {
     @Column(name = "description")
     private String description;
 
-    /** Required on write; null only on outcomes backfilled from the old objectives text. */
-    @Column(name = "skill_uuid")
-    private UUID skillUuid;
-
-    /** In the order the creator listed them. Never null. */
-    @JdbcTypeCode(SqlTypes.ARRAY)
-    @Column(name = "rubric_uuids")
-    private List<UUID> rubricUuids = new ArrayList<>();
-
     @Column(name = "display_order")
     private Integer displayOrder;
 
-    public CourseLearningOutcome(UUID courseUuid, String description, UUID skillUuid, List<UUID> rubricUuids,
-                                 Integer displayOrder) {
+    public CourseLearningOutcome(UUID courseUuid, String description, Integer displayOrder) {
         this.courseUuid = courseUuid;
         this.description = description;
-        this.skillUuid = skillUuid;
-        this.rubricUuids = new ArrayList<>(rubricUuids);
         this.displayOrder = displayOrder;
     }
 
     public CourseLearningOutcome copyTo(UUID targetCourseUuid) {
-        return new CourseLearningOutcome(targetCourseUuid, description, skillUuid, rubricUuids, displayOrder);
+        return new CourseLearningOutcome(targetCourseUuid, description, displayOrder);
     }
 }

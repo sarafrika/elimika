@@ -12,6 +12,7 @@ import apps.sarafrika.elimika.course.model.CourseAssessment;
 import apps.sarafrika.elimika.course.model.CourseAssessmentLineItem;
 import apps.sarafrika.elimika.course.model.CourseCategoryMapping;
 import apps.sarafrika.elimika.course.model.CourseLearningOutcome;
+import apps.sarafrika.elimika.course.model.CourseLearningOutcomeCompetency;
 import apps.sarafrika.elimika.course.model.CoursePrerequisite;
 import apps.sarafrika.elimika.course.model.CourseRequirement;
 import apps.sarafrika.elimika.course.model.CourseSkill;
@@ -33,6 +34,7 @@ import apps.sarafrika.elimika.course.repository.CourseAssessmentLineItemReposito
 import apps.sarafrika.elimika.course.repository.CourseAssessmentRepository;
 import apps.sarafrika.elimika.course.repository.CourseCategoryMappingRepository;
 import apps.sarafrika.elimika.course.repository.CourseRepository;
+import apps.sarafrika.elimika.course.repository.CourseLearningOutcomeCompetencyRepository;
 import apps.sarafrika.elimika.course.repository.CourseLearningOutcomeRepository;
 import apps.sarafrika.elimika.course.repository.CoursePrerequisiteRepository;
 import apps.sarafrika.elimika.course.repository.CourseRequirementRepository;
@@ -116,6 +118,7 @@ public class CourseDraftServiceImpl implements CourseDraftService {
     private final CourseTrainingRequirementRepository trainingRequirementRepository;
     private final CoursePrerequisiteRepository prerequisiteRepository;
     private final CourseLearningOutcomeRepository learningOutcomeRepository;
+    private final CourseLearningOutcomeCompetencyRepository learningOutcomeCompetencyRepository;
     private final SkillLookupService skillLookupService;
     private final CourseSkillRepository courseSkillRepository;
     private final AssessmentRubricRepository assessmentRubricRepository;
@@ -145,11 +148,13 @@ public class CourseDraftServiceImpl implements CourseDraftService {
      * 5 — learning outcomes under {@code learning_outcomes}, each with its competency and rubric list;
      * the rubrics they link are embedded under {@code rubrics} too. Restoring an older row leaves the
      * course's current outcomes alone.
+     * 6 — an outcome's competencies as rows under {@code competencies}, each with its skill and rubric
+     * list. A v5 outcome's own {@code skill_uuid} and {@code rubric_uuids} are read as its one competency.
      * <p>
      * Rows written before this field existed have no {@code schema_version} key at all; read
      * an absent key as 1.
      */
-    static final int SNAPSHOT_SCHEMA_VERSION = 5;
+    static final int SNAPSHOT_SCHEMA_VERSION = 6;
 
     // ---------------------------------------------------------------- open / find
 
@@ -471,7 +476,15 @@ public class CourseDraftServiceImpl implements CourseDraftService {
     private void cloneLearningOutcomes(UUID sourceCourseUuid, UUID targetCourseUuid) {
         for (CourseLearningOutcome outcome :
                 learningOutcomeRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(sourceCourseUuid)) {
-            learningOutcomeRepository.save(outcome.copyTo(targetCourseUuid));
+            CourseLearningOutcome copy = learningOutcomeRepository.save(outcome.copyTo(targetCourseUuid));
+            cloneOutcomeCompetencies(outcome.getUuid(), copy.getUuid());
+        }
+    }
+
+    private void cloneOutcomeCompetencies(UUID sourceOutcomeUuid, UUID targetOutcomeUuid) {
+        for (CourseLearningOutcomeCompetency competency :
+                learningOutcomeCompetencyRepository.findByOutcomeUuidOrderByDisplayOrderAscIdAsc(sourceOutcomeUuid)) {
+            learningOutcomeCompetencyRepository.save(competency.copyTo(targetOutcomeUuid));
         }
     }
 
@@ -912,10 +925,13 @@ public class CourseDraftServiceImpl implements CourseDraftService {
             CourseLearningOutcome source = desired.get(index);
             CourseLearningOutcome target = index < current.size() ? current.get(index) : source.copyTo(liveCourseUuid);
             target.setDescription(source.getDescription());
-            target.setSkillUuid(source.getSkillUuid());
-            target.setRubricUuids(new ArrayList<>(source.getRubricUuids()));
             target.setDisplayOrder(source.getDisplayOrder());
-            learningOutcomeRepository.save(target);
+            target = learningOutcomeRepository.save(target);
+            // Competencies carry no learner data and nothing points at them: replace the live rows outright.
+            learningOutcomeCompetencyRepository.deleteAll(
+                    learningOutcomeCompetencyRepository.findByOutcomeUuidOrderByDisplayOrderAscIdAsc(target.getUuid()));
+            learningOutcomeCompetencyRepository.flush();
+            cloneOutcomeCompetencies(source.getUuid(), target.getUuid());
         }
         if (current.size() > desired.size()) {
             learningOutcomeRepository.deleteAll(current.subList(desired.size(), current.size()));
@@ -1307,7 +1323,11 @@ public class CourseDraftServiceImpl implements CourseDraftService {
                 learningOutcomeRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(draftCourseUuid));
         learningOutcomeRepository.flush();
         Set<UUID> snapshotSkills = new HashSet<>();
-        outcomes.forEach(node -> Optional.ofNullable(uuid(node, "skill_uuid")).ifPresent(snapshotSkills::add));
+        for (JsonNode node : outcomes) {
+            for (JsonNode competency : competencyNodes(node)) {
+                Optional.ofNullable(uuid(competency, "skill_uuid")).ifPresent(snapshotSkills::add);
+            }
+        }
         Set<UUID> existingSkills = skillLookupService.findByUuids(snapshotSkills).stream()
                 .map(SkillSummary::uuid)
                 .collect(Collectors.toSet());
@@ -1317,13 +1337,32 @@ public class CourseDraftServiceImpl implements CourseDraftService {
             if (description == null || description.isBlank()) {
                 continue;
             }
-            List<UUID> rubrics = rubricUuids(node).stream()
-                    .filter(assessmentRubricRepository::existsByUuid)
-                    .toList();
-            UUID skillUuid = uuid(node, "skill_uuid");
-            learningOutcomeRepository.save(new CourseLearningOutcome(draftCourseUuid, description,
-                    existingSkills.contains(skillUuid) ? skillUuid : null, rubrics, ++displayOrder));
+            CourseLearningOutcome outcome = learningOutcomeRepository.save(
+                    new CourseLearningOutcome(draftCourseUuid, description, ++displayOrder));
+            Set<UUID> linked = new HashSet<>();
+            int competencyOrder = 0;
+            for (JsonNode competencyNode : competencyNodes(node)) {
+                UUID skillUuid = uuid(competencyNode, "skill_uuid");
+                if (skillUuid == null || !existingSkills.contains(skillUuid) || !linked.add(skillUuid)) {
+                    continue;
+                }
+                List<UUID> rubrics = rubricUuids(competencyNode).stream()
+                        .filter(assessmentRubricRepository::existsByUuid)
+                        .toList();
+                learningOutcomeCompetencyRepository.save(
+                        new CourseLearningOutcomeCompetency(outcome.getUuid(), skillUuid, rubrics, ++competencyOrder));
+            }
         }
+    }
+
+    /** An outcome's competency nodes; a v5 outcome carried one competency on the outcome node itself. */
+    private static List<JsonNode> competencyNodes(JsonNode outcome) {
+        if (outcome.has("competencies")) {
+            List<JsonNode> nodes = new ArrayList<>();
+            outcome.path("competencies").forEach(nodes::add);
+            return nodes;
+        }
+        return outcome.has("skill_uuid") ? List.of(outcome) : List.of();
     }
 
     private void restoreTrainingRequirements(UUID draftCourseUuid, JsonNode requirements) {
@@ -1533,13 +1572,20 @@ public class CourseDraftServiceImpl implements CourseDraftService {
             ObjectNode on = outcomes.addObject();
             on.put("uuid", str(outcome.getUuid()));
             on.put("description", outcome.getDescription());
-            on.put("skill_uuid", str(outcome.getSkillUuid()));
-            ArrayNode outcomeRubrics = on.putArray("rubric_uuids");
-            outcome.getRubricUuids().forEach(rubricUuid -> {
-                outcomeRubrics.add(rubricUuid.toString());
-                note(referencedRubrics, rubricUuid);
-            });
             on.put("display_order", outcome.getDisplayOrder());
+            ArrayNode competencies = on.putArray("competencies");
+            for (CourseLearningOutcomeCompetency competency : learningOutcomeCompetencyRepository
+                    .findByOutcomeUuidOrderByDisplayOrderAscIdAsc(outcome.getUuid())) {
+                ObjectNode cn = competencies.addObject();
+                cn.put("uuid", str(competency.getUuid()));
+                cn.put("skill_uuid", str(competency.getSkillUuid()));
+                ArrayNode competencyRubrics = cn.putArray("rubric_uuids");
+                competency.getRubricUuids().forEach(rubricUuid -> {
+                    competencyRubrics.add(rubricUuid.toString());
+                    note(referencedRubrics, rubricUuid);
+                });
+                cn.put("display_order", competency.getDisplayOrder());
+            }
         }
 
         ArrayNode rubrics = root.putArray("rubrics");
