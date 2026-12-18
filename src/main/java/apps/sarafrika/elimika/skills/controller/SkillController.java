@@ -31,7 +31,7 @@ public class SkillController {
 
     private final SkillService skillService;
 
-    @Operation(operationId = "listSkills", summary = "List active skills",
+    @Operation(operationId = "listTaxonomySkills", summary = "List active skills",
             description = "Active skills only, for tag pickers. q matches names, slugs and aliases in memory over the "
                     + "small curated list: an exact match first, then names starting with q, then any containing it. "
                     + "Without q, skills are in name order. limit is 1-500 (default 50).")
