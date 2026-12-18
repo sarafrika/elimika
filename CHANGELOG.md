@@ -1,3 +1,11 @@
+# [2.205.0](https://github.com/sarafrika/elimika/compare/v2.204.1...v2.205.0) (2026-12-18)
+
+
+### Features
+
+* **course:** link course outcomes to competencies and their rubrics, and limit component rubrics to that master rubric ([#282](https://github.com/sarafrika/elimika/issues/282)) ([8495135](https://github.com/sarafrika/elimika/commit/84951358dafcd15c7dab0c5556677b28792c2bdd))
+* **course:** mark assessment work against multiple rubrics per component ([#281](https://github.com/sarafrika/elimika/issues/281)) ([dd00d5d](https://github.com/sarafrika/elimika/commit/dd00d5dacf65a19cc59dc03ea90326c584962509))
+
 ## [2.204.1](https://github.com/sarafrika/elimika/compare/v2.204.0...v2.204.1) (2026-12-16)
 
 
