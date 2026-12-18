@@ -78,6 +78,11 @@ class CourseDraftPromotionIntegrationTest {
         AuditorAware<String> auditorAware() {
             return () -> Optional.of("integration-test");
         }
+        /** The draft service reads competencies only when restoring outcomes from a snapshot. */
+        @Bean
+        apps.sarafrika.elimika.skills.spi.SkillLookupService skillLookupService() {
+            return org.mockito.Mockito.mock(apps.sarafrika.elimika.skills.spi.SkillLookupService.class);
+        }
     }
 
     @Autowired

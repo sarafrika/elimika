@@ -7,6 +7,7 @@ import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemScoreDTO;
 import apps.sarafrika.elimika.course.dto.CourseGradeBookDTO;
 import apps.sarafrika.elimika.course.model.AssessmentRubric;
 import apps.sarafrika.elimika.course.model.Assignment;
+import apps.sarafrika.elimika.course.internal.OutcomeLinkedRubrics;
 import apps.sarafrika.elimika.course.internal.CourseResultService;
 import apps.sarafrika.elimika.course.internal.GradeRevisionRecorder;
 import apps.sarafrika.elimika.course.repository.CourseAssessmentGradeRevisionRepository;
@@ -111,6 +112,9 @@ class CourseGradeBookServiceImplTest {
     private AssessmentRubricRepository assessmentRubricRepository;
 
     @Mock
+    private OutcomeLinkedRubrics outcomeLinkedRubrics;
+
+    @Mock
     private RubricCriteriaRepository rubricCriteriaRepository;
 
     @Mock
@@ -154,7 +158,8 @@ class CourseGradeBookServiceImplTest {
                 gradeBandRepository,
                 enrollmentFeedbackRepository,
                 noSessionReportLocks(),
-                event -> { }
+                event -> { },
+                outcomeLinkedRubrics
         );
     }
 

@@ -28,6 +28,7 @@ import apps.sarafrika.elimika.course.model.AssessmentRubric;
 import apps.sarafrika.elimika.course.model.Assignment;
 import apps.sarafrika.elimika.course.internal.CourseResultService;
 import apps.sarafrika.elimika.course.internal.EffectiveRubrics;
+import apps.sarafrika.elimika.course.internal.OutcomeLinkedRubrics;
 import apps.sarafrika.elimika.course.model.CourseAssessment;
 import apps.sarafrika.elimika.course.model.CourseAssessmentLineItem;
 import apps.sarafrika.elimika.course.model.CourseAssessmentLineItemRubricEvaluation;
@@ -77,6 +78,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -122,6 +124,7 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
     private final CourseEnrollmentFeedbackRepository enrollmentFeedbackRepository;
     private final ObjectProvider<SessionReportLockLookup> sessionReportLocks;
     private final org.springframework.context.ApplicationEventPublisher eventPublisher;
+    private final OutcomeLinkedRubrics outcomeLinkedRubrics;
 
     @Override
     public CourseAssessmentLineItemDTO createLineItem(UUID courseUuid, UUID assessmentUuid, CourseAssessmentLineItemDTO lineItemDTO) {
@@ -130,6 +133,8 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         lineItem.setCourseAssessmentUuid(assessment.getUuid());
         applyCreateDefaults(lineItem);
         validateLineItem(assessment, courseUuid, lineItem, null);
+        // A line item may repeat its component's rubrics; anything else must be linked to an outcome.
+        outcomeLinkedRubrics.requireLinked(courseUuid, lineItem.getRubricUuids(), assessment.getRubricUuids());
 
         CourseAssessmentLineItem savedLineItem = lineItemRepository.save(lineItem);
         recalculateAssessmentForCourseEnrollments(courseUuid, assessment.getUuid());
@@ -155,6 +160,8 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
     ) {
         CourseAssessment assessment = getAssessmentOrThrow(courseUuid, assessmentUuid);
         CourseAssessmentLineItem existingLineItem = getLineItemOrThrow(assessmentUuid, lineItemUuid);
+        Set<UUID> attachedRubricUuids = new HashSet<>(existingLineItem.getRubricUuids());
+        attachedRubricUuids.addAll(assessment.getRubricUuids());
 
         updateLineItemFields(existingLineItem, lineItemDTO);
         if (existingLineItem.getCourseAssessmentUuid() == null) {
@@ -168,6 +175,7 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         }
 
         validateLineItem(assessment, courseUuid, existingLineItem, existingLineItem.getUuid());
+        outcomeLinkedRubrics.requireLinked(courseUuid, existingLineItem.getRubricUuids(), attachedRubricUuids);
 
         CourseAssessmentLineItem updatedLineItem = lineItemRepository.save(existingLineItem);
         recalculateAssessmentForCourseEnrollments(courseUuid, assessment.getUuid());

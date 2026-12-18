@@ -57,12 +57,12 @@ public class SecurityConfiguration {
      * actuator exposes (info, metrics) is operational detail and is authenticated below.
      */
     /**
-     * {@code GET /api/v1/courses/{uuid}}, {@code .../prerequisites} and {@code .../skills}, with a UUID
-     * in the path (and any query string, which this matcher sees too).
+     * {@code GET /api/v1/courses/{uuid}}, {@code .../prerequisites}, {@code .../skills} and
+     * {@code .../learning-outcomes}, with a UUID in the path (and any query string, which this matcher sees too).
      */
     private static final String PUBLIC_COURSE_READ =
             "^/api/v1/courses/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
-                    + "(/prerequisites|/skills)?/?(\\?.*)?$";
+                    + "(/prerequisites|/skills|/learning-outcomes)?/?(\\?.*)?$";
 
     private static final String[] HEALTH_PATHS = {
             "/actuator/health",

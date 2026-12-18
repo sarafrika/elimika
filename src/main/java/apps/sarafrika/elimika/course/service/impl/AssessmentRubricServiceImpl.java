@@ -108,7 +108,7 @@ public class AssessmentRubricServiceImpl implements AssessmentRubricService {
                     String.format(ASSESSMENT_RUBRIC_NOT_FOUND_TEMPLATE, uuid));
         }
         if (assessmentRubricRepository.isUsedByCourseAssessments(uuid)) {
-            throw new IllegalStateException("This rubric is attached to a course assessment; detach it before deleting");
+            throw new IllegalStateException("This rubric is attached to a course assessment or learning outcome; detach it before deleting");
         }
         assessmentRubricRepository.deleteByUuid(uuid);
     }

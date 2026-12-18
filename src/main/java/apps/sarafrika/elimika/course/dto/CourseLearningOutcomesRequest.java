@@ -1,0 +1,80 @@
+package apps.sarafrika.elimika.course.dto;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * The full, ordered outcome list for a course, replacing whatever it had. An empty list clears it.
+ */
+@Schema(name = "CourseLearningOutcomesRequest", description = "Replaces a course's learning outcomes",
+        example = """
+                {
+                  "outcomes": [
+                    {
+                      "description": "Play a C major scale hands together",
+                      "competencies": [
+                        {
+                          "skill_uuid": "0f8fad5b-d9cb-469f-a165-70867728950e",
+                          "rubric_uuids": ["7c9e6679-7425-40de-944b-e07fc1f90ae7"]
+                        }
+                      ]
+                    }
+                  ]
+                }
+                """)
+public record CourseLearningOutcomesRequest(
+        @Schema(description = "**[REQUIRED]** Every outcome the course should have, in display order; an empty "
+                + "list clears them.")
+        @NotNull(message = "outcomes is required; send an empty list to clear them")
+        @Size(max = 50, message = "A course can have at most 50 learning outcomes")
+        @Valid
+        @JsonProperty("outcomes") List<Item> outcomes
+) {
+
+    @Schema(name = "CourseLearningOutcomesRequestItem")
+    public record Item(
+            @Schema(description = "**[OPTIONAL]** An existing outcome of this course to keep its identifier; omit "
+                    + "for a new outcome.")
+            @JsonProperty("uuid") UUID uuid,
+
+            @Schema(description = "**[REQUIRED]** What learners will be able to do.")
+            @NotBlank(message = "description is required")
+            @Size(max = 500, message = "An outcome must not exceed 500 characters")
+            @JsonProperty("description") String description,
+
+            @Schema(description = "**[REQUIRED]** The competencies the outcome develops, in order, each a skill from "
+                    + "GET /api/v1/skills with the rubrics that evidence it. At least one.")
+            @NotEmpty(message = "competencies is required: link each outcome to at least one competency")
+            @Size(max = 10, message = "An outcome can develop at most 10 competencies")
+            @Valid
+            @JsonProperty("competencies") List<Competency> competencies
+    ) {
+    }
+
+    @Schema(name = "CourseLearningOutcomesRequestCompetency")
+    public record Competency(
+            @Schema(description = "**[OPTIONAL]** An existing competency link of this outcome to keep its identifier; "
+                    + "omit for a new one. A new link naming a skill the outcome already has reuses that link.")
+            @JsonProperty("uuid") UUID uuid,
+
+            @Schema(description = "**[REQUIRED]** The competency: a skill from GET /api/v1/skills.")
+            @NotNull(message = "skill_uuid is required on every competency")
+            @JsonProperty("skill_uuid") UUID skillUuid,
+
+            @Schema(description = "**[OPTIONAL]** Rubrics that evidence the competency, in order. Omit or [] for none.")
+            @Size(max = 20, message = "A competency can link at most 20 rubrics")
+            @JsonProperty("rubric_uuids") List<UUID> rubricUuids
+    ) {
+        public List<UUID> rubrics() {
+            return rubricUuids == null ? List.of() : rubricUuids;
+        }
+    }
+}

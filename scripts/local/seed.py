@@ -149,13 +149,15 @@ def ensure_difficulty(name, order):
                      {"name": name, "level_order": order, "description": name}), f"difficulty {name}")["uuid"]
 
 
-def ensure_skill(name, aliases=()):
+def ensure_skill(name, aliases=(), parent=None):
     slug = name.lower().replace(" ", "-")
     existing = sql_value(f"SELECT uuid FROM skills WHERE slug = {q(slug)}")
     if existing:
         return existing
-    return must(call("POST", "/api/v1/admin/skills", "qa-admin",
-                     {"name": name, "aliases": list(aliases), "active": True}), f"skill {name}")["uuid"]
+    body = {"name": name, "aliases": list(aliases), "active": True}
+    if parent:
+        body["parent_uuid"] = parent
+    return must(call("POST", "/api/v1/admin/skills", "qa-admin", body), f"skill {name}")["uuid"]
 
 
 # ---------------------------------------------------------------- courses
@@ -249,6 +251,254 @@ def ensure_rubric(owner, creator_uuid, title, public):
         "course_creator_uuid": creator_uuid, "is_public": public, "status": "PUBLISHED", "active": True,
         "total_weight": 100, "weight_unit": "percentage", "uses_custom_levels": False, "max_score": 100,
         "min_passing_score": 50}), f"rubric {title}")["uuid"]
+
+
+# ---------------------------------------------------------------- Sight-Reading Piano (assessment engine reference)
+#
+# The course the Assessment Engine Masterclass reference is built around. Everything the client reads about
+# outcomes, competencies and rubrics on the demo uses this data, so it stays in the client's own words:
+# five learning outcomes (CLO-01..05), six competencies (CMP-01..06) as taxonomy skills, and one rubric per
+# competency whose criteria are that competency's evaluation criteria (RC-01..11) on a 0-4 rating scale.
+
+PIANO_COURSE = "Sight-Reading Piano"
+
+# (name, aliases): the Course Competency Registry. Order is CMP-01..06.
+PIANO_COMPETENCIES = [
+    ("Note Value Recognition", ["note values", "CMP-01"]),
+    ("Rhythmic Interpretation", ["rhythm reading", "CMP-02"]),
+    ("Pulse Control", ["steady beat", "CMP-03"]),
+    ("Rhythmic Accuracy", ["CMP-04"]),
+    ("Note Reading Accuracy", ["pitch reading", "CMP-05"]),
+    ("Sight-Reading Fluency", ["sight reading", "CMP-06"]),
+]
+
+# The 0-4 rating scale; level_order 1 is the highest. A rating of 3 is the minimum acceptable standard.
+PIANO_LEVELS = [
+    ("Excellent", 4, "#2E7D32", True),
+    ("Proficient", 3, "#4CAF50", True),
+    ("Developing", 2, "#FFC107", False),
+    ("Beginning", 1, "#FF9800", False),
+    ("Below minimum", 0, "#F44336", False),
+]
+
+# Course Master Rubric: competency -> [(criterion, what is evaluated, descriptors for ratings 4,3,2,1,0)].
+PIANO_MASTER_RUBRIC = {
+    "Note Value Recognition": [
+        ("Note symbol identification", "Correct identification of note symbols (RC-01)", [
+            "Identifies every note symbol correctly",
+            "Identifies most note symbols, with an occasional slip",
+            "Identifies about half of the note symbols",
+            "Identifies only a few note symbols",
+            "Cannot identify note symbols"]),
+        ("Note value identification", "Knowledge of the duration each note represents (RC-02)", [
+            "States the correct value of every note",
+            "States most values correctly (at least 80%)",
+            "States about half of the values correctly",
+            "States only a few values correctly",
+            "Cannot state note values"]),
+    ],
+    "Rhythmic Interpretation": [
+        ("Beat counting accuracy", "Correct counting of rhythmic patterns (RC-03)", [
+            "Counts every pattern correctly",
+            "Counts most patterns correctly (at least 80%)",
+            "Counts about half of the patterns correctly",
+            "Counts only a few patterns correctly",
+            "Cannot count the patterns"]),
+        ("Rhythmic pattern interpretation", "Correct interpretation of written rhythms (RC-04)", [
+            "Interprets every written rhythm correctly",
+            "Interprets most rhythms, with an occasional error",
+            "Interprets about half of the rhythms correctly",
+            "Interprets only a few rhythms correctly",
+            "Cannot interpret the written rhythms"]),
+    ],
+    "Pulse Control": [
+        ("Beat consistency", "Maintenance of a steady pulse across the eight bars (RC-05)", [
+            "Maintains a steady pulse throughout (8 of 8 bars)",
+            "Maintains a steady pulse with an isolated lapse (7 of 8 bars)",
+            "Maintains the pulse inconsistently (5-6 of 8 bars)",
+            "Frequently loses the underlying pulse (1-4 of 8 bars)",
+            "Unable to demonstrate a steady pulse"]),
+        ("Tempo stability", "Consistency of the agreed tempo (RC-06)", [
+            "Holds the agreed tempo throughout",
+            "Holds the tempo with a slight drift",
+            "Noticeably speeds up or slows down",
+            "Tempo changes repeatedly",
+            "No recognisable tempo"]),
+    ],
+    "Rhythmic Accuracy": [
+        ("Note duration accuracy", "Correct length of each note (RC-07)", [
+            "Every note is held for its correct duration (90-100%)",
+            "Most durations are correct (75-89%)",
+            "About half of the durations are correct (50-74%)",
+            "Few durations are correct (below 50%)",
+            "No correct note durations"]),
+        ("Rhythmic placement", "Notes begin at the correct rhythmic position (RC-08)", [
+            "Every note starts in its correct rhythmic position",
+            "Most notes placed correctly, with an occasional early or late entry",
+            "About half of the notes placed correctly",
+            "Few notes placed correctly",
+            "Notes bear no relation to the written rhythm"]),
+    ],
+    "Note Reading Accuracy": [
+        ("Pitch accuracy", "Playing the written pitches of a 20-note piece (RC-09)", [
+            "Highly accurate pitch reading throughout (18-20 correct, 90-100%)",
+            "Secure pitch reading with occasional inaccuracies (15-17 correct, 75-85%)",
+            "Developing pitch reading with recurring inaccuracies (10-14 correct, 50-70%)",
+            "Limited pitch reading accuracy (1-9 correct, 5-45%)",
+            "No correct pitches demonstrated"]),
+    ],
+    "Sight-Reading Fluency": [
+        ("Performance continuity", "Performing without unnecessary interruptions (RC-10)", [
+            "Performs all eight bars without interruption",
+            "Performs with no more than one interruption",
+            "Performs with two or three interruptions",
+            "Stops repeatedly but completes the piece",
+            "Does not complete the piece"]),
+        ("Independent performance", "Performing without corrective assistance (RC-11)", [
+            "Performs without any corrective prompting",
+            "Performs with a single prompt",
+            "Needs occasional prompting",
+            "Needs frequent prompting",
+            "Cannot perform without continuous guidance"]),
+    ],
+}
+
+# Course Learning Outcomes and the competencies each develops (the Course Assessment Blueprint).
+PIANO_OUTCOMES = [
+    ("Identify whole, half, quarter, dotted quarter, eighth and dotted eighth notes and their corresponding values.",
+     ["Note Value Recognition"]),
+    ("Accurately count and interpret rhythmic patterns containing different note values.",
+     ["Rhythmic Interpretation", "Note Value Recognition"]),
+    ("Clap and vocalize rhythmic patterns while maintaining a steady pulse.",
+     ["Pulse Control", "Rhythmic Accuracy"]),
+    ("Perform short musical pieces containing different combinations of note values.",
+     ["Rhythmic Accuracy", "Note Reading Accuracy", "Pulse Control"]),
+    ("Independently sight-read and perform an unfamiliar eight-bar piece containing the note values covered in the course.",
+     ["Sight-Reading Fluency", "Note Reading Accuracy", "Rhythmic Interpretation"]),
+]
+
+# Lessons follow the progressive assessment pathway: understanding first, then accuracy, then the integrated piece.
+PIANO_LESSONS = [
+    ("Note values", "Whole, half, quarter, dotted quarter, eighth and dotted eighth notes and what each is worth.",
+     "<p>Learn to recognise each note symbol and say how many beats it lasts. Ends with the Note Values Quiz.</p>"),
+    ("Whole and half notes", "First pieces built only from whole and half notes.",
+     "<p>Play short pieces of whole and half notes while keeping a steady pulse.</p>"),
+    ("Quarter and dotted quarter notes", "Adding quarter and dotted quarter notes to the pieces.",
+     "<p>Count and play pieces that mix whole, half, quarter and dotted quarter notes.</p>"),
+    ("Eighth and dotted eighth notes", "Subdividing the beat with eighth and dotted eighth notes.",
+     "<p>Count subdivisions aloud, then play pieces that include eighth and dotted eighth notes.</p>"),
+    ("Clapping and singing beats", "Consolidating rhythm away from the keyboard.",
+     "<p>Clap and sing rhythmic patterns against a steady pulse before returning to the piano.</p>"),
+    ("The eight-bar piece", "Preparing for the final prepared and unfamiliar eight-bar performances.",
+     "<p>Perform a rehearsed eight-bar piece, then sight-read an unfamiliar one of the same level.</p>"),
+]
+
+
+def ensure_piano_competencies():
+    parent = ensure_skill("Piano Sight-Reading", ["sight-reading piano"])
+    return {name: ensure_skill(name, aliases, parent) for name, aliases in PIANO_COMPETENCIES}
+
+
+def ensure_piano_rubric(owner, creator_uuid, competency, criteria):
+    """One rubric per competency: its criteria on the 0-4 scale, every cell described."""
+    title = f"{competency} Rubric"
+    rubric = sql_value(f"SELECT uuid FROM assessment_rubrics WHERE title = {q(title)}")
+    if not rubric:
+        rubric = must(call("POST", "/api/v1/rubrics", owner, {
+            "title": title, "rubric_type": "Practical", "course_creator_uuid": creator_uuid,
+            "description": f"Master rubric criteria for {competency}: "
+                           + ", ".join(c for c, _, _ in criteria) + ".",
+            "is_public": False, "status": "PUBLISHED", "active": True, "total_weight": 100,
+            "weight_unit": "percentage", "uses_custom_levels": False,
+            "max_score": 4 * len(criteria), "min_passing_score": 3 * len(criteria)}), f"rubric {title}")["uuid"]
+    levels = {}
+    for order, (name, points, colour, passing) in enumerate(PIANO_LEVELS, start=1):
+        level = sql_value(f"SELECT uuid FROM rubric_scoring_levels WHERE rubric_uuid = {q(rubric)} AND name = {q(name)}")
+        if not level:
+            level = must(call("POST", f"/api/v1/rubrics/{rubric}/scoring-levels", owner, {
+                "rubric_uuid": rubric, "name": name, "description": f"Rating {points}", "points": points,
+                "level_order": order, "color_code": colour, "is_passing": passing}), f"level {name} of {title}")["uuid"]
+        levels[name] = level
+    for order, (criterion, evaluates, descriptors) in enumerate(criteria, start=1):
+        crit = sql_value(f"SELECT uuid FROM rubric_criteria WHERE rubric_uuid = {q(rubric)} "
+                         f"AND component_name = {q(criterion)}")
+        if not crit:
+            # The criteria endpoint answers with a processing summary rather than the row; read the row back.
+            must(call("POST", f"/api/v1/rubrics/{rubric}/criteria", owner, {
+                "rubric_uuid": rubric, "component_name": criterion, "description": evaluates,
+                "display_order": order}), f"criterion {criterion}")
+            crit = sql_value(f"SELECT uuid FROM rubric_criteria WHERE rubric_uuid = {q(rubric)} "
+                             f"AND component_name = {q(criterion)}")
+        for (name, _, _, _), descriptor in zip(PIANO_LEVELS, descriptors):
+            if not sql_value(f"SELECT uuid FROM rubric_scoring WHERE criteria_uuid = {q(crit)} "
+                             f"AND rubric_scoring_level_uuid = {q(levels[name])}"):
+                must(call("PUT", f"/api/v1/rubrics/{rubric}/matrix/cells", owner, {
+                    "criteria_uuid": crit, "scoring_level_uuid": levels[name], "description": descriptor}),
+                     f"cell {criterion} / {name}")
+    return rubric
+
+
+def ensure_piano_course(owner, creator_uuid, categories, level):
+    row = course_row(PIANO_COURSE)
+    if not row:
+        must(call("POST", "/api/v1/courses", owner, {
+            "name": PIANO_COURSE, "course_creator_uuid": creator_uuid, "category_uuids": categories,
+            "difficulty_uuid": level,
+            "description": "Preparatory piano: read and perform whole, half, quarter, dotted and eighth notes, "
+                           "keep a steady pulse, and sight-read an unfamiliar eight-bar piece by the end of the course.",
+            "objectives": "Sight-read an eight-bar piece", "duration_hours": 12, "duration_minutes": 0,
+            "creator_share_percentage": 60, "instructor_share_percentage": 40, "status": "draft",
+            "active": False, "price": 0, "minimum_training_fee": 100, "class_limit": 12,
+            "age_lower_limit": 6, "age_upper_limit": 99}), f"create course {PIANO_COURSE}")
+        row = course_row(PIANO_COURSE)
+    uuid = row[0]
+    content_type = sql_value(f"SELECT uuid FROM lesson_content_types WHERE name = {q(TEXT_CONTENT_TYPE)}")
+    for n, (title, description, html) in enumerate(PIANO_LESSONS, start=1):
+        lesson = sql_value(f"SELECT uuid FROM lessons WHERE course_uuid = {q(uuid)} AND title = {q(title)}")
+        if not lesson:
+            lesson = must(call("POST", f"/api/v1/courses/{uuid}/lessons", owner, {
+                "course_uuid": uuid, "lesson_number": n, "title": title, "status": "PUBLISHED", "active": True,
+                "description": description, "learning_objectives": description}), f"lesson {title}")["uuid"]
+        if not sql_value(f"SELECT uuid FROM lesson_contents WHERE lesson_uuid = {q(lesson)}"):
+            must(call("POST", f"/api/v1/courses/{uuid}/lessons/{lesson}/content", owner, {
+                "lesson_uuid": lesson, "content_type_uuid": content_type, "title": title,
+                "description": description, "is_required": True, "content_text": html}), f"content for {title}")
+    return uuid
+
+
+def ensure_piano_outcomes(owner, course_uuid, skills, rubrics):
+    """PUT the blueprint, keeping the uuids of outcomes and competencies that already match."""
+    current = must(call("GET", f"/api/v1/courses/{course_uuid}/learning-outcomes", owner), "read piano outcomes")
+    by_description = {o["description"]: o for o in current}
+    outcomes = []
+    for description, competencies in PIANO_OUTCOMES:
+        existing = by_description.get(description, {})
+        existing_competencies = {c["skill_uuid"]: c for c in existing.get("competencies", [])}
+        items = []
+        for name in competencies:
+            kept = existing_competencies.get(skills[name], {})
+            items.append({"uuid": kept.get("uuid"), "skill_uuid": skills[name], "rubric_uuids": [rubrics[name]]})
+        outcomes.append({"uuid": existing.get("uuid"), "description": description, "competencies": items})
+    desired = [(o["description"], [(c["skill_uuid"], c["rubric_uuids"]) for c in o["competencies"]]) for o in outcomes]
+    actual = [(o["description"], [(c["skill_uuid"], c["rubric_uuids"]) for c in o.get("competencies", [])])
+              for o in current]
+    if desired != actual:
+        must(call("PUT", f"/api/v1/courses/{course_uuid}/learning-outcomes", owner, {"outcomes": outcomes}),
+             "piano outcomes")
+
+
+def seed_piano(owner, creator_uuid):
+    music = ensure_category("Music")
+    piano = ensure_category("Piano", music)
+    skills = ensure_piano_competencies()
+    rubrics = {name: ensure_piano_rubric(owner, creator_uuid, name, criteria)
+               for name, criteria in PIANO_MASTER_RUBRIC.items()}
+    course = ensure_piano_course(owner, creator_uuid, [music, piano], ensure_difficulty("Beginner", 1))
+    ensure_course_skills(owner, course, [(skills[name], "beginner", 5 if name == "Sight-Reading Fluency" else 3)
+                                         for name, _ in PIANO_COMPETENCIES])
+    ensure_piano_outcomes(owner, course, skills, rubrics)
+    log(f"piano: course={course} competencies={len(skills)} rubrics={len(rubrics)}")
+    return course
 
 
 RATE = 500
@@ -544,6 +794,8 @@ def main():
         "private_other": ensure_rubric("qa-creator2", cc2, "Private Carl Rubric", False),
     }
     log(f"rubrics: {R}")
+
+    C["piano"] = seed_piano("qa-creator", cc)
 
     inst, inst2 = instructors["qa-instructor"], instructors["qa-instructor2"]
     for key in ("js", "python", "sql", "web"):
