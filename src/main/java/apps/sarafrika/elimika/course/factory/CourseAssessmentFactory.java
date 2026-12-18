@@ -5,6 +5,8 @@ import apps.sarafrika.elimika.course.model.CourseAssessment;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
+import java.util.List;
+
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public class CourseAssessmentFactory {
 
@@ -21,14 +23,15 @@ public class CourseAssessmentFactory {
                 courseAssessment.getDescription(),
                 courseAssessment.getWeightPercentage(),
                 courseAssessment.getAggregationStrategy(),
-                courseAssessment.getRubricUuid(),
+                courseAssessment.getRubricUuids().isEmpty() ? null : courseAssessment.getRubricUuids().getFirst(),
                 courseAssessment.getSyncClassAttendance(),
                 courseAssessment.getIsRequired(),
                 courseAssessment.getCreatedDate(),
                 courseAssessment.getCreatedBy(),
                 courseAssessment.getLastModifiedDate(),
                 courseAssessment.getLastModifiedBy(),
-                courseAssessment.getPerLesson()
+                courseAssessment.getPerLesson(),
+                List.copyOf(courseAssessment.getRubricUuids())
         );
     }
 
@@ -45,7 +48,7 @@ public class CourseAssessmentFactory {
         courseAssessment.setDescription(dto.description());
         courseAssessment.setWeightPercentage(dto.weightPercentage());
         courseAssessment.setAggregationStrategy(dto.aggregationStrategy());
-        courseAssessment.setRubricUuid(dto.rubricUuid());
+        courseAssessment.setRubricUuids(dto.requestedRubricUuids());
         courseAssessment.setSyncClassAttendance(dto.syncClassAttendance());
         courseAssessment.setIsRequired(dto.isRequired());
         courseAssessment.setPerLesson(dto.perLesson() == null ? Boolean.FALSE : dto.perLesson());

@@ -129,11 +129,11 @@ public interface AssessmentRubricRepository extends JpaRepository<AssessmentRubr
     @Query(value = """
             SELECT course_uuid FROM course_rubric_associations WHERE rubric_uuid = :rubricUuid
             UNION
-            SELECT course_uuid FROM course_assessments WHERE rubric_uuid = :rubricUuid
+            SELECT course_uuid FROM course_assessments WHERE rubric_uuids @> ARRAY[CAST(:rubricUuid AS uuid)]
             UNION
             SELECT ca.course_uuid FROM course_assessment_line_items li
                 JOIN course_assessments ca ON ca.uuid = li.course_assessment_uuid
-                WHERE li.rubric_uuid = :rubricUuid
+                WHERE li.rubric_uuids @> ARRAY[CAST(:rubricUuid AS uuid)]
             UNION
             SELECT l.course_uuid FROM assignments a
                 JOIN lessons l ON l.uuid = a.lesson_uuid
@@ -144,4 +144,14 @@ public interface AssessmentRubricRepository extends JpaRepository<AssessmentRubr
                 WHERE q.rubric_uuid = :rubricUuid
             """, nativeQuery = true)
     List<UUID> findCourseUuidsUsingRubric(@Param("rubricUuid") UUID rubricUuid);
+
+    /**
+     * Whether an assessment component or line item marks work against the rubric. Their rubric lists
+     * are arrays without a foreign key, so deletion checks this instead.
+     */
+    @Query(value = """
+            SELECT EXISTS (SELECT 1 FROM course_assessments WHERE rubric_uuids @> ARRAY[CAST(:rubricUuid AS uuid)])
+                OR EXISTS (SELECT 1 FROM course_assessment_line_items WHERE rubric_uuids @> ARRAY[CAST(:rubricUuid AS uuid)])
+            """, nativeQuery = true)
+    boolean isUsedByCourseAssessments(@Param("rubricUuid") UUID rubricUuid);
 }

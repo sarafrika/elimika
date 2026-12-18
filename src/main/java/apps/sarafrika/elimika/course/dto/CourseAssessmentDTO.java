@@ -7,6 +7,7 @@ import jakarta.validation.constraints.*;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -32,6 +33,7 @@ import java.util.UUID;
             "weight_percentage": 20.00,
             "aggregation_strategy": "weighted_average",
             "rubric_uuid": "a1s2s3r4-5u6b-7r8i-9c10-abcdefghijkl",
+            "rubric_uuids": ["a1s2s3r4-5u6b-7r8i-9c10-abcdefghijkl"],
             "is_required": true,
             "created_date": "2024-04-01T12:00:00",
             "created_by": "instructor@sarafrika.com",
@@ -119,7 +121,7 @@ public record CourseAssessmentDTO(
         CourseAssessmentAggregationStrategy aggregationStrategy,
 
         @Schema(
-                description = "**[OPTIONAL]** Reference to assessment rubric UUID for detailed grading criteria.",
+                description = "**[DEPRECATED]** First of `rubric_uuids`. On write it is used only when `rubric_uuids` is absent, as a one-rubric list.",
                 example = "a1s2s3r4-5u6b-7r8i-9c10-abcdefghijkl",
                 nullable = true,
                 requiredMode = Schema.RequiredMode.NOT_REQUIRED
@@ -183,9 +185,26 @@ public record CourseAssessmentDTO(
 
         @Schema(description = "**[OPTIONAL]** Graded lesson by lesson: each lesson gets its own cell in the evaluation plan.")
         @JsonProperty("per_lesson")
-        Boolean perLesson
+        Boolean perLesson,
+
+        @Schema(
+                description = "**[OPTIONAL]** Rubrics every piece of work in this component is marked against, in marking order. "
+                        + "The line item score is the sum of points across all of them over the sum of their maximums. "
+                        + "An empty list removes all rubrics; omit it to leave them unchanged on update.",
+                requiredMode = Schema.RequiredMode.NOT_REQUIRED
+        )
+        @JsonProperty("rubric_uuids")
+        List<UUID> rubricUuids
 
 ) {
+
+    /** The rubric list the caller asked for: {@code rubric_uuids}, else {@code rubric_uuid} as one rubric, else null (not given). */
+    public List<UUID> requestedRubricUuids() {
+        if (rubricUuids != null) {
+            return rubricUuids;
+        }
+        return rubricUuid == null ? null : List.of(rubricUuid);
+    }
 
     /**
      * Returns a formatted category based on assessment type.

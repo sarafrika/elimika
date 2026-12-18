@@ -32,6 +32,7 @@ import org.springframework.stereotype.Component;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -106,31 +107,31 @@ public class ProgramSkillEvidenceRecorder {
                     .map(CourseAssessmentLineItemScore::getPercentage)
                     .map(percentage -> percentage.setScale(2, RoundingMode.HALF_UP));
         }
-        CourseAssessmentLineItemRubricEvaluation evaluation = evaluationRepository
-                .findByLineItemUuidAndEnrollmentUuid(lineItem.getUuid(), enrollmentUuid)
-                .filter(found -> found.getStatus() == CourseAssessmentLineItemRubricEvaluationStatus.COMPLETED)
-                .orElse(null);
-        if (evaluation == null) {
-            return Optional.empty();
+        // Mapped criteria may come from any of the item's rubrics; each scores against its own rubric's top level.
+        Map<UUID, BigDecimal> percentages = new HashMap<>();
+        for (CourseAssessmentLineItemRubricEvaluation evaluation : evaluationRepository
+                .findByLineItemUuidAndEnrollmentUuid(lineItem.getUuid(), enrollmentUuid)) {
+            if (evaluation.getStatus() != CourseAssessmentLineItemRubricEvaluationStatus.COMPLETED) {
+                continue;
+            }
+            BigDecimal maxPoints = scoringLevelRepository.findByRubricUuidOrderByLevelOrder(evaluation.getRubricUuid()).stream()
+                    .map(RubricScoringLevel::getPoints)
+                    .filter(Objects::nonNull)
+                    .max(BigDecimal::compareTo)
+                    .orElse(null);
+            if (maxPoints == null || maxPoints.signum() == 0) {
+                continue;
+            }
+            for (CourseAssessmentLineItemRubricEvaluationRow row : evaluationRowRepository.findByEvaluationUuid(evaluation.getUuid())) {
+                percentages.put(row.getCriteriaUuid(), row.getPoints().multiply(HUNDRED).divide(maxPoints, 6, RoundingMode.HALF_UP));
+            }
         }
-        BigDecimal maxPoints = scoringLevelRepository.findByRubricUuidOrderByLevelOrder(evaluation.getRubricUuid()).stream()
-                .map(RubricScoringLevel::getPoints)
-                .filter(Objects::nonNull)
-                .max(BigDecimal::compareTo)
-                .orElse(null);
-        if (maxPoints == null || maxPoints.signum() == 0) {
-            return Optional.empty();
-        }
-        Map<UUID, BigDecimal> points = evaluationRowRepository.findByEvaluationUuid(evaluation.getUuid()).stream()
-                .collect(Collectors.toMap(CourseAssessmentLineItemRubricEvaluationRow::getCriteriaUuid,
-                        CourseAssessmentLineItemRubricEvaluationRow::getPoints, (a, b) -> b));
         BigDecimal total = BigDecimal.ZERO;
         for (ProgramSkillMapping mapping : mappings) {
-            BigDecimal criterionPoints = points.get(mapping.getRubricCriteriaUuid());
-            if (criterionPoints == null) {
+            BigDecimal percentage = percentages.get(mapping.getRubricCriteriaUuid());
+            if (percentage == null) {
                 return Optional.empty();
             }
-            BigDecimal percentage = criterionPoints.multiply(HUNDRED).divide(maxPoints, 6, RoundingMode.HALF_UP);
             total = total.add(percentage.multiply(mapping.getSharePercentage()).divide(HUNDRED, 6, RoundingMode.HALF_UP));
         }
         return Optional.of(total.min(HUNDRED).setScale(2, RoundingMode.HALF_UP));
@@ -171,8 +172,10 @@ public class ProgramSkillEvidenceRecorder {
     private UUID grader(UUID lineItemUuid, UUID enrollmentUuid) {
         return lineItemScoreRepository.findByLineItemUuidAndEnrollmentUuid(lineItemUuid, enrollmentUuid)
                 .map(CourseAssessmentLineItemScore::getGradedByUuid)
-                .or(() -> evaluationRepository.findByLineItemUuidAndEnrollmentUuid(lineItemUuid, enrollmentUuid)
-                        .map(CourseAssessmentLineItemRubricEvaluation::getGradedByUuid))
+                .or(() -> evaluationRepository.findByLineItemUuidAndEnrollmentUuid(lineItemUuid, enrollmentUuid).stream()
+                        .map(CourseAssessmentLineItemRubricEvaluation::getGradedByUuid)
+                        .filter(Objects::nonNull)
+                        .findFirst())
                 .orElse(null);
     }
 

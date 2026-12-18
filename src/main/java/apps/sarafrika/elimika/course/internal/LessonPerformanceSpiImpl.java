@@ -88,11 +88,8 @@ public class LessonPerformanceSpiImpl implements LessonPerformanceSpi {
                 .map(l -> new LessonRef(l.getUuid(), l.getLessonNumber(), l.getTitle()))
                 .orElse(new LessonRef(lessonUuid, null, null));
         Optional<Cell> cell = lessonCell(courseUuid, lessonUuid);
-        List<Criterion> criteria = cell.map(c -> criteriaRepository.findByRubricUuidOrderByDisplayOrderAsc(c.rubricUuid()).stream()
-                        .map(rc -> new Criterion(rc.getUuid(), rc.getComponentName(), rc.getDisplayOrder()))
-                        .toList())
-                .orElse(List.of());
-        BigDecimal maxScore = cell.map(c -> maxScore(c.rubricUuid(), criteria.size())).orElse(null);
+        List<Criterion> criteria = cell.map(c -> criteria(c.rubricUuids())).orElse(List.of());
+        BigDecimal maxScore = cell.map(c -> maxScore(c.rubricUuids())).orElse(null);
         List<Band> bands = bandRepository.findByCourseUuidOrderByMinPercentageDesc(courseUuid).stream()
                 .map(band -> new Band(band.getName(), band.getMinPercentage()))
                 .toList();
@@ -128,60 +125,90 @@ public class LessonPerformanceSpiImpl implements LessonPerformanceSpi {
             return 0;
         }
         Cell c = cell.get();
-        int criteriaCount = criteriaRepository.findByRubricUuidOrderByDisplayOrderAsc(c.rubricUuid()).size();
         int submitted = 0;
         for (UUID studentUuid : studentUuids) {
             Optional<CourseEnrollment> enrollment = enrollmentRepository.findByStudentUuidAndCourseUuid(studentUuid, courseUuid);
             if (enrollment.isEmpty()) {
                 continue;
             }
-            Optional<CourseAssessmentLineItemRubricEvaluation> draft = evaluationRepository
-                    .findByLineItemUuidAndEnrollmentUuid(c.lineItem().getUuid(), enrollment.get().getUuid())
-                    .filter(e -> e.getStatus() == CourseAssessmentLineItemRubricEvaluationStatus.PENDING);
-            if (draft.isEmpty()) {
-                continue;
+            Map<UUID, CourseAssessmentLineItemRubricEvaluation> drafts = evaluationRepository
+                    .findByLineItemUuidAndEnrollmentUuid(c.lineItem().getUuid(), enrollment.get().getUuid()).stream()
+                    .filter(e -> e.getStatus() == CourseAssessmentLineItemRubricEvaluationStatus.PENDING)
+                    .collect(Collectors.toMap(CourseAssessmentLineItemRubricEvaluation::getRubricUuid, Function.identity()));
+            boolean any = false;
+            // Each rubric's draft is submitted once every one of its criteria is scored.
+            for (UUID rubricUuid : c.rubricUuids()) {
+                CourseAssessmentLineItemRubricEvaluation draft = drafts.get(rubricUuid);
+                if (draft == null) {
+                    continue;
+                }
+                List<CourseAssessmentLineItemRubricEvaluationRow> rows = evaluationRowRepository.findByEvaluationUuid(draft.getUuid());
+                if (rows.size() < criteriaRepository.findByRubricUuidOrderByDisplayOrderAsc(rubricUuid).size()) {
+                    continue;
+                }
+                List<CourseAssessmentLineItemRubricEvaluationRowDTO> selections = rows.stream()
+                        .map(row -> new CourseAssessmentLineItemRubricEvaluationRowDTO(null, row.getCriteriaUuid(), null,
+                                row.getScoringLevelUuid(), null, null, row.getComments()))
+                        .toList();
+                gradeBookService.upsertLineItemRubricEvaluation(courseUuid, c.assessment().getUuid(), c.lineItem().getUuid(),
+                        enrollment.get().getUuid(), new CourseAssessmentLineItemRubricEvaluationDTO(null, null, null, rubricUuid,
+                                CourseAssessmentLineItemRubricEvaluationStatus.COMPLETED, null, null, null, null,
+                                draft.getComments(), LocalDateTime.now(ZoneOffset.UTC), graderUserUuid, selections));
+                any = true;
             }
-            List<CourseAssessmentLineItemRubricEvaluationRow> rows = evaluationRowRepository.findByEvaluationUuid(draft.get().getUuid());
-            if (rows.size() < criteriaCount) {
-                continue;
+            if (any) {
+                submitted++;
             }
-            List<CourseAssessmentLineItemRubricEvaluationRowDTO> selections = rows.stream()
-                    .map(row -> new CourseAssessmentLineItemRubricEvaluationRowDTO(null, row.getCriteriaUuid(), null,
-                            row.getScoringLevelUuid(), null, null, row.getComments()))
-                    .toList();
-            gradeBookService.upsertLineItemRubricEvaluation(courseUuid, c.assessment().getUuid(), c.lineItem().getUuid(),
-                    enrollment.get().getUuid(), new CourseAssessmentLineItemRubricEvaluationDTO(null, null, null, null,
-                            CourseAssessmentLineItemRubricEvaluationStatus.COMPLETED, null, null, null, null,
-                            draft.get().getComments(), LocalDateTime.now(ZoneOffset.UTC), graderUserUuid, selections));
-            submitted++;
         }
         return submitted;
     }
 
     private StudentLesson studentLesson(UUID studentUuid, UUID enrollmentUuid, Cell cell, List<AssignmentStatus> assignments) {
-        Optional<CourseAssessmentLineItemRubricEvaluation> evaluation = evaluationRepository
-                .findByLineItemUuidAndEnrollmentUuid(cell.lineItem().getUuid(), enrollmentUuid);
+        Map<UUID, CourseAssessmentLineItemRubricEvaluation> byRubric = evaluationRepository
+                .findByLineItemUuidAndEnrollmentUuid(cell.lineItem().getUuid(), enrollmentUuid).stream()
+                .collect(Collectors.toMap(CourseAssessmentLineItemRubricEvaluation::getRubricUuid, Function.identity()));
+        List<CourseAssessmentLineItemRubricEvaluation> evaluations = cell.rubricUuids().stream()
+                .map(byRubric::get)
+                .filter(Objects::nonNull)
+                .toList();
         int revisions = revisionRepository.findLatestRevisionNumber(cell.lineItem().getUuid(), enrollmentUuid);
-        if (evaluation.isEmpty()) {
+        if (evaluations.isEmpty()) {
             return new StudentLesson(studentUuid, enrollmentUuid, "none", null, null, List.of(), null, revisions, null, assignments);
         }
-        CourseAssessmentLineItemRubricEvaluation e = evaluation.get();
-        Map<UUID, RubricCriteria> criteria = criteriaRepository.findByRubricUuidOrderByDisplayOrderAsc(cell.rubricUuid()).stream()
-                .collect(Collectors.toMap(RubricCriteria::getUuid, Function.identity()));
-        Map<UUID, RubricScoringLevel> levels = levelRepository.findByRubricUuidOrderByLevelOrder(cell.rubricUuid()).stream()
-                .collect(Collectors.toMap(RubricScoringLevel::getUuid, Function.identity()));
-        List<Pick> picks = evaluationRowRepository.findByEvaluationUuid(e.getUuid()).stream()
-                .sorted(Comparator.comparing(row -> Optional.ofNullable(criteria.get(row.getCriteriaUuid()))
-                        .map(RubricCriteria::getDisplayOrder).orElse(Integer.MAX_VALUE)))
-                .map(row -> new Pick(row.getCriteriaUuid(),
-                        Optional.ofNullable(criteria.get(row.getCriteriaUuid())).map(RubricCriteria::getComponentName).orElse(null),
-                        Optional.ofNullable(levels.get(row.getScoringLevelUuid())).map(RubricScoringLevel::getName).orElse(null),
-                        row.getPoints()))
-                .toList();
-        boolean submitted = e.getStatus() == CourseAssessmentLineItemRubricEvaluationStatus.COMPLETED;
-        boolean draft = e.getStatus() == CourseAssessmentLineItemRubricEvaluationStatus.PENDING && !picks.isEmpty();
+        List<Pick> picks = new ArrayList<>();
+        for (CourseAssessmentLineItemRubricEvaluation e : evaluations) {
+            Map<UUID, RubricCriteria> criteria = criteriaRepository.findByRubricUuidOrderByDisplayOrderAsc(e.getRubricUuid()).stream()
+                    .collect(Collectors.toMap(RubricCriteria::getUuid, Function.identity()));
+            Map<UUID, RubricScoringLevel> levels = levelRepository.findByRubricUuidOrderByLevelOrder(e.getRubricUuid()).stream()
+                    .collect(Collectors.toMap(RubricScoringLevel::getUuid, Function.identity()));
+            evaluationRowRepository.findByEvaluationUuid(e.getUuid()).stream()
+                    .sorted(Comparator.comparing(row -> Optional.ofNullable(criteria.get(row.getCriteriaUuid()))
+                            .map(RubricCriteria::getDisplayOrder).orElse(Integer.MAX_VALUE)))
+                    .map(row -> new Pick(row.getCriteriaUuid(),
+                            Optional.ofNullable(criteria.get(row.getCriteriaUuid())).map(RubricCriteria::getComponentName).orElse(null),
+                            Optional.ofNullable(levels.get(row.getScoringLevelUuid())).map(RubricScoringLevel::getName).orElse(null),
+                            row.getPoints()))
+                    .forEach(picks::add);
+        }
+        // Submitted only once every rubric is; the score then sums across them.
+        boolean submitted = evaluations.size() == cell.rubricUuids().size() && evaluations.stream()
+                .allMatch(e -> e.getStatus() == CourseAssessmentLineItemRubricEvaluationStatus.COMPLETED);
+        boolean draft = !submitted && !picks.isEmpty();
+        BigDecimal score = submitted ? evaluations.stream().map(CourseAssessmentLineItemRubricEvaluation::getScore)
+                .reduce(BigDecimal.ZERO, BigDecimal::add) : null;
+        BigDecimal maxScore = submitted ? evaluations.stream().map(CourseAssessmentLineItemRubricEvaluation::getMaxScore)
+                .reduce(BigDecimal.ZERO, BigDecimal::add) : null;
+        String comments = evaluations.stream()
+                .map(CourseAssessmentLineItemRubricEvaluation::getComments)
+                .filter(comment -> comment != null && !comment.isBlank())
+                .collect(Collectors.joining("\n\n"));
+        LocalDateTime gradedAt = evaluations.stream()
+                .map(CourseAssessmentLineItemRubricEvaluation::getGradedAt)
+                .filter(Objects::nonNull)
+                .max(Comparator.naturalOrder())
+                .orElse(null);
         return new StudentLesson(studentUuid, enrollmentUuid, submitted ? "submitted" : draft ? "draft" : "none",
-                e.getScore(), e.getMaxScore(), picks, e.getComments(), revisions, e.getGradedAt(), assignments);
+                score, maxScore, picks, comments.isEmpty() ? null : comments, revisions, gradedAt, assignments);
     }
 
     /** The lesson's cell on the course's active per-lesson rubric component, if it has one. */
@@ -197,26 +224,51 @@ public class LessonPerformanceSpiImpl implements LessonPerformanceSpi {
                 .filter(item -> !Boolean.FALSE.equals(item.getActive()) && lessonUuid.equals(item.getLessonUuid()))
                 .map(item -> {
                     CourseAssessment assessment = byUuid.get(item.getCourseAssessmentUuid());
-                    UUID rubric = item.getRubricUuid() != null ? item.getRubricUuid() : assessment.getRubricUuid();
-                    return rubric == null ? null : new Cell(assessment, item, rubric);
+                    List<UUID> rubrics = EffectiveRubrics.of(assessment, item);
+                    return rubrics.isEmpty() ? null : new Cell(assessment, item, rubrics);
                 })
                 .filter(Objects::nonNull)
                 .findFirst();
     }
 
-    private BigDecimal maxScore(UUID rubricUuid, int criteriaCount) {
-        return levelRepository.findByRubricUuidOrderByLevelOrder(rubricUuid).stream()
-                .map(RubricScoringLevel::getPoints)
-                .filter(Objects::nonNull)
-                .max(Comparator.naturalOrder())
-                .map(points -> points.multiply(BigDecimal.valueOf(criteriaCount)).setScale(2, RoundingMode.HALF_UP))
-                .orElse(null);
+    /** Criteria across the cell's rubrics in marking order; later rubrics' criteria sort after earlier ones. */
+    private List<Criterion> criteria(List<UUID> rubricUuids) {
+        List<Criterion> criteria = new ArrayList<>();
+        int offset = 0;
+        for (UUID rubricUuid : rubricUuids) {
+            int highest = offset;
+            for (RubricCriteria rc : criteriaRepository.findByRubricUuidOrderByDisplayOrderAsc(rubricUuid)) {
+                int order = offset + (rc.getDisplayOrder() == null ? 0 : rc.getDisplayOrder());
+                criteria.add(new Criterion(rc.getUuid(), rc.getComponentName(), order));
+                highest = Math.max(highest, order);
+            }
+            offset = highest;
+        }
+        return criteria;
+    }
+
+    /** Σ over the cell's rubrics of highest level points × criteria; null when any rubric has no positive level. */
+    private BigDecimal maxScore(List<UUID> rubricUuids) {
+        BigDecimal total = BigDecimal.ZERO;
+        for (UUID rubricUuid : rubricUuids) {
+            int criteriaCount = criteriaRepository.findByRubricUuidOrderByDisplayOrderAsc(rubricUuid).size();
+            Optional<BigDecimal> rubricMax = levelRepository.findByRubricUuidOrderByLevelOrder(rubricUuid).stream()
+                    .map(RubricScoringLevel::getPoints)
+                    .filter(Objects::nonNull)
+                    .max(Comparator.naturalOrder())
+                    .map(points -> points.multiply(BigDecimal.valueOf(criteriaCount)));
+            if (rubricMax.isEmpty()) {
+                return null;
+            }
+            total = total.add(rubricMax.get());
+        }
+        return total.setScale(2, RoundingMode.HALF_UP);
     }
 
     private static String statusOf(AssignmentSubmission submission) {
         return submission.getStatus() == null ? "submitted" : submission.getStatus().name().toLowerCase(java.util.Locale.ROOT);
     }
 
-    private record Cell(CourseAssessment assessment, CourseAssessmentLineItem lineItem, UUID rubricUuid) {
+    private record Cell(CourseAssessment assessment, CourseAssessmentLineItem lineItem, List<UUID> rubricUuids) {
     }
 }

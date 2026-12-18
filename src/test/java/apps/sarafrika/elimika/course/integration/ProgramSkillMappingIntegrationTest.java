@@ -208,7 +208,7 @@ class ProgramSkillMappingIntegrationTest {
         assessment.setTitle(title);
         assessment.setWeightPercentage(new BigDecimal("50.00"));
         assessment.setAggregationStrategy(CourseAssessmentAggregationStrategy.POINTS_SUM);
-        assessment.setRubricUuid(rubricUuid);
+        assessment.setRubricUuids(rubricUuid == null ? List.of() : List.of(rubricUuid));
         assessment.setPerLesson(false);
         assessment.setIsRequired(true);
         assessment.setActive(true);

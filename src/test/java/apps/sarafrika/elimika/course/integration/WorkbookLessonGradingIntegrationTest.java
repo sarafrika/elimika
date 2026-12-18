@@ -277,7 +277,7 @@ class WorkbookLessonGradingIntegrationTest {
             assertThatCode(() -> grade(s, 0, 4, 0, 5, 5, 4, 4)).doesNotThrowAnyException();
             CourseAssessmentLineItemRubricEvaluationDTO saved =
                     gradeBookService.getLineItemRubricEvaluation(s.course().getUuid(), s.assessment().getUuid(),
-                            s.lessons().getFirst().getUuid(), s.enrollment().getUuid());
+                            s.lessons().getFirst().getUuid(), s.enrollment().getUuid(), null);
             assertThat(saved.score()).isEqualByComparingTo("22");
             assertThat(saved.maxScore()).isEqualByComparingTo("30");
         }
@@ -440,7 +440,7 @@ class WorkbookLessonGradingIntegrationTest {
         assessment.setTitle("Lesson performance");
         assessment.setWeightPercentage(new BigDecimal("100.00"));
         assessment.setAggregationStrategy(CourseAssessmentAggregationStrategy.POINTS_SUM);
-        assessment.setRubricUuid(rubric.getUuid());
+        assessment.setRubricUuids(List.of(rubric.getUuid()));
         assessment.setPerLesson(true);
         assessment.setIsRequired(true);
         assessment.setActive(true);

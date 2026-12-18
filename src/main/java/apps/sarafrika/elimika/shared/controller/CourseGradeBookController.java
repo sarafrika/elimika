@@ -5,6 +5,7 @@ import apps.sarafrika.elimika.course.dto.CourseEnrollmentFeedbackDTO;
 import apps.sarafrika.elimika.course.dto.CourseGradeBandDTO;
 import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemDTO;
 import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemRubricEvaluationDTO;
+import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemRubricEvaluationSetDTO;
 import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemScoreDTO;
 import apps.sarafrika.elimika.course.dto.CourseGradeBookDTO;
 import apps.sarafrika.elimika.course.dto.CourseProgressReportDTO;
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -139,20 +141,22 @@ public class CourseGradeBookController {
         return ResponseEntity.ok(apps.sarafrika.elimika.shared.dto.ApiResponse.success(savedScore, "Gradebook line item score saved successfully"));
     }
 
-    @Operation(summary = "Get line item rubric evaluation", description = "Returns the rubric evaluation for a learner against a rubric-backed gradebook line item.")
+    @Operation(summary = "Get line item rubric evaluation", description = "Returns the learner's evaluation against one of the line item's rubrics: the one named by rubric_uuid, else the first.")
     @GetMapping("/{courseUuid}/assessments/{assessmentUuid}/line-items/{lineItemUuid}/rubric-evaluations/{enrollmentUuid}")
     @PreAuthorize(READ_ENROLLMENT_ACCESS)
     public ResponseEntity<apps.sarafrika.elimika.shared.dto.ApiResponse<CourseAssessmentLineItemRubricEvaluationDTO>> getLineItemRubricEvaluation(
             @PathVariable UUID courseUuid,
             @PathVariable UUID assessmentUuid,
             @PathVariable UUID lineItemUuid,
-            @PathVariable UUID enrollmentUuid
+            @PathVariable UUID enrollmentUuid,
+            @RequestParam(name = "rubric_uuid", required = false) UUID rubricUuid
     ) {
         CourseAssessmentLineItemRubricEvaluationDTO evaluation = courseGradeBookService.getLineItemRubricEvaluation(
                 courseUuid,
                 assessmentUuid,
                 lineItemUuid,
-                enrollmentUuid
+                enrollmentUuid,
+                rubricUuid
         );
         if (evaluation.status() == CourseAssessmentLineItemRubricEvaluationStatus.PENDING
                 && learnerAssessmentScope.ownsEnrollment(enrollmentUuid)) {
@@ -161,7 +165,8 @@ public class CourseGradeBookController {
         return ResponseEntity.ok(apps.sarafrika.elimika.shared.dto.ApiResponse.success(evaluation, "Gradebook line item rubric evaluation retrieved successfully"));
     }
 
-    @Operation(summary = "Upsert line item rubric evaluation", description = "Completes or updates the rubric evaluation for a learner against a rubric-backed gradebook line item.")
+    @Operation(summary = "Upsert line item rubric evaluation", description = "Completes or updates the learner's evaluation against one of the line item's rubrics. "
+            + "Set rubric_uuid when the line item has more than one rubric. The line item is graded once every rubric is completed.")
     @PutMapping("/{courseUuid}/assessments/{assessmentUuid}/line-items/{lineItemUuid}/rubric-evaluations/{enrollmentUuid}")
     @PreAuthorize(GRADE_ENROLLMENT_ACCESS)
     public ResponseEntity<apps.sarafrika.elimika.shared.dto.ApiResponse<CourseAssessmentLineItemRubricEvaluationDTO>> upsertLineItemRubricEvaluation(
@@ -179,6 +184,66 @@ public class CourseGradeBookController {
                 evaluationDTO.withGrader(domainSecurityService.getCurrentUserUuid())
         );
         return ResponseEntity.ok(apps.sarafrika.elimika.shared.dto.ApiResponse.success(savedEvaluation, "Gradebook line item rubric evaluation saved successfully"));
+    }
+
+    @Operation(summary = "Get line item rubric evaluations", description = "Returns the learner's evaluation against every rubric on the line item, in marking order, "
+            + "with the combined score once all are completed (sum of points over sum of maximums).")
+    @GetMapping("/{courseUuid}/assessments/{assessmentUuid}/line-items/{lineItemUuid}/rubric-evaluation-sets/{enrollmentUuid}")
+    @PreAuthorize(READ_ENROLLMENT_ACCESS)
+    public ResponseEntity<apps.sarafrika.elimika.shared.dto.ApiResponse<CourseAssessmentLineItemRubricEvaluationSetDTO>> getLineItemRubricEvaluations(
+            @PathVariable UUID courseUuid,
+            @PathVariable UUID assessmentUuid,
+            @PathVariable UUID lineItemUuid,
+            @PathVariable UUID enrollmentUuid
+    ) {
+        CourseAssessmentLineItemRubricEvaluationSetDTO evaluationSet = courseGradeBookService.getLineItemRubricEvaluations(
+                courseUuid,
+                assessmentUuid,
+                lineItemUuid,
+                enrollmentUuid
+        );
+        if (learnerAssessmentScope.ownsEnrollment(enrollmentUuid)) {
+            evaluationSet = new CourseAssessmentLineItemRubricEvaluationSetDTO(
+                    evaluationSet.lineItemUuid(),
+                    evaluationSet.enrollmentUuid(),
+                    evaluationSet.status(),
+                    evaluationSet.score(),
+                    evaluationSet.maxScore(),
+                    evaluationSet.percentage(),
+                    evaluationSet.evaluations().stream()
+                            .map(evaluation -> evaluation.status() == CourseAssessmentLineItemRubricEvaluationStatus.PENDING
+                                    ? evaluation.asNotYetGraded()
+                                    : evaluation)
+                            .toList()
+            );
+        }
+        return ResponseEntity.ok(apps.sarafrika.elimika.shared.dto.ApiResponse.success(evaluationSet, "Gradebook line item rubric evaluations retrieved successfully"));
+    }
+
+    @Operation(summary = "Upsert line item rubric evaluations", description = "Saves the learner's evaluations against several of the line item's rubrics in one go; "
+            + "each names its rubric_uuid and may be a draft (status pending). The line item is graded once every rubric is completed.")
+    @PutMapping("/{courseUuid}/assessments/{assessmentUuid}/line-items/{lineItemUuid}/rubric-evaluation-sets/{enrollmentUuid}")
+    @PreAuthorize(GRADE_ENROLLMENT_ACCESS)
+    public ResponseEntity<apps.sarafrika.elimika.shared.dto.ApiResponse<CourseAssessmentLineItemRubricEvaluationSetDTO>> upsertLineItemRubricEvaluations(
+            @PathVariable UUID courseUuid,
+            @PathVariable UUID assessmentUuid,
+            @PathVariable UUID lineItemUuid,
+            @PathVariable UUID enrollmentUuid,
+            @Valid @RequestBody CourseAssessmentLineItemRubricEvaluationSetDTO evaluationSetDTO
+    ) {
+        UUID graderUuid = domainSecurityService.getCurrentUserUuid();
+        CourseAssessmentLineItemRubricEvaluationSetDTO withGrader = new CourseAssessmentLineItemRubricEvaluationSetDTO(
+                null, null, null, null, null, null,
+                evaluationSetDTO.evaluations().stream().map(evaluation -> evaluation.withGrader(graderUuid)).toList()
+        );
+        CourseAssessmentLineItemRubricEvaluationSetDTO saved = courseGradeBookService.upsertLineItemRubricEvaluations(
+                courseUuid,
+                assessmentUuid,
+                lineItemUuid,
+                enrollmentUuid,
+                withGrader
+        );
+        return ResponseEntity.ok(apps.sarafrika.elimika.shared.dto.ApiResponse.success(saved, "Gradebook line item rubric evaluations saved successfully"));
     }
 
     @Operation(summary = "Get learner progress report", description = "Lesson-by-lesson report for one learner: what was taught, attendance, marks with criteria, final grade and label, and instructor feedback.")

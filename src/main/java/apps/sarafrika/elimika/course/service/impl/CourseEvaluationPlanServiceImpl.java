@@ -66,7 +66,8 @@ public class CourseEvaluationPlanServiceImpl implements CourseEvaluationPlanServ
         return new CourseEvaluationPlanDTO(courseUuid, courseResultService.passMarkOf(courseUuid),
                 components.stream().map(component -> new CourseEvaluationPlanDTO.Component(component.getUuid(),
                         component.getTitle(), component.getAssessmentType(), component.getWeightPercentage(),
-                        component.getRubricUuid(), component.getSyncClassAttendance())).toList(),
+                        component.getRubricUuids().isEmpty() ? null : component.getRubricUuids().getFirst(),
+                        component.getSyncClassAttendance(), List.copyOf(component.getRubricUuids()))).toList(),
                 rows);
     }
 
@@ -112,7 +113,9 @@ public class CourseEvaluationPlanServiceImpl implements CourseEvaluationPlanServ
                                                        Integer displayOrder) {
         boolean attendance = Boolean.TRUE.equals(component.getSyncClassAttendance());
         boolean weighted = component.getAggregationStrategy() == CourseAssessmentAggregationStrategy.WEIGHTED_AVERAGE;
-        UUID rubricUuid = request.rubricUuid() != null ? request.rubricUuid() : component.getRubricUuid();
+        List<UUID> rubricUuids = request.requestedRubricUuids() != null
+                ? request.requestedRubricUuids()
+                : component.getRubricUuids();
         return new CourseAssessmentLineItemDTO(
                 null,
                 component.getUuid(),
@@ -121,9 +124,9 @@ public class CourseEvaluationPlanServiceImpl implements CourseEvaluationPlanServ
                 itemType(attendance, request),
                 attendance ? null : request.assignmentUuid(),
                 attendance ? null : request.quizUuid(),
-                rubricUuid,
                 null,
-                attendance && rubricUuid == null ? BigDecimal.ONE : null,
+                null,
+                attendance && rubricUuids.isEmpty() ? BigDecimal.ONE : null,
                 weighted ? BigDecimal.ONE : null,
                 displayOrder == null || displayOrder < 1 ? 1 : displayOrder,
                 active,
@@ -132,7 +135,8 @@ public class CourseEvaluationPlanServiceImpl implements CourseEvaluationPlanServ
                 null,
                 null,
                 null,
-                lesson.getUuid()
+                lesson.getUuid(),
+                rubricUuids
         );
     }
 

@@ -458,8 +458,8 @@ class InstructorGradingAccessIntegrationTest {
     private UUID perLessonAssessment(UUID course, UUID rubric) {
         UUID uuid = UUID.randomUUID();
         jdbc.update("INSERT INTO course_assessments (uuid, course_uuid, assessment_type, title, weight_percentage, "
-                + "aggregation_strategy, rubric_uuid, is_required, active, per_lesson, sync_class_attendance, created_by) "
-                + "VALUES (?, ?, 'performance', 'Lesson performance', 100, 'points_sum', ?, true, true, true, false, "
+                + "aggregation_strategy, rubric_uuids, is_required, active, per_lesson, sync_class_attendance, created_by) "
+                + "VALUES (?, ?, 'performance', 'Lesson performance', 100, 'points_sum', ARRAY[CAST(? AS uuid)], true, true, true, false, "
                 + "'test')", uuid, course, rubric);
         return uuid;
     }

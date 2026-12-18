@@ -5,6 +5,8 @@ import apps.sarafrika.elimika.course.model.CourseAssessmentLineItem;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
+import java.util.List;
+
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public class CourseAssessmentLineItemFactory {
 
@@ -21,7 +23,7 @@ public class CourseAssessmentLineItemFactory {
                 entity.getItemType(),
                 entity.getAssignmentUuid(),
                 entity.getQuizUuid(),
-                entity.getRubricUuid(),
+                entity.getRubricUuids().isEmpty() ? null : entity.getRubricUuids().getFirst(),
                 entity.getScheduledInstanceUuid(),
                 entity.getMaxScore(),
                 entity.getWeightPercentage(),
@@ -32,7 +34,8 @@ public class CourseAssessmentLineItemFactory {
                 entity.getCreatedBy(),
                 entity.getLastModifiedDate(),
                 entity.getLastModifiedBy(),
-                entity.getLessonUuid()
+                entity.getLessonUuid(),
+                List.copyOf(entity.getRubricUuids())
         );
     }
 
@@ -49,7 +52,7 @@ public class CourseAssessmentLineItemFactory {
         entity.setItemType(dto.itemType());
         entity.setAssignmentUuid(dto.assignmentUuid());
         entity.setQuizUuid(dto.quizUuid());
-        entity.setRubricUuid(dto.rubricUuid());
+        entity.setRubricUuids(dto.requestedRubricUuids());
         entity.setScheduledInstanceUuid(dto.scheduledInstanceUuid());
         entity.setLessonUuid(dto.lessonUuid());
         entity.setMaxScore(dto.maxScore());

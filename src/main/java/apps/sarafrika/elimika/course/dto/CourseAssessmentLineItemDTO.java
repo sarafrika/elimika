@@ -11,6 +11,7 @@ import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 @Schema(
@@ -60,6 +61,7 @@ public record CourseAssessmentLineItemDTO(
         @JsonProperty("quiz_uuid")
         UUID quizUuid,
 
+        @Schema(description = "**[DEPRECATED]** First of `rubric_uuids`. On write it is used only when `rubric_uuids` is absent, as a one-rubric list.")
         @JsonProperty("rubric_uuid")
         UUID rubricUuid,
 
@@ -98,8 +100,21 @@ public record CourseAssessmentLineItemDTO(
 
         @Schema(description = "**[OPTIONAL]** Lesson this item grades, for a per-lesson component.")
         @JsonProperty("lesson_uuid")
-        UUID lessonUuid
+        UUID lessonUuid,
+
+        @Schema(description = "**[OPTIONAL]** Rubrics replacing the component's for this item, in marking order. "
+                + "Empty or absent means the item uses the component's rubrics.")
+        @JsonProperty("rubric_uuids")
+        List<UUID> rubricUuids
 ) {
+
+    /** The rubric list the caller asked for: {@code rubric_uuids}, else {@code rubric_uuid} as one rubric, else empty. */
+    public List<UUID> requestedRubricUuids() {
+        if (rubricUuids != null) {
+            return rubricUuids;
+        }
+        return rubricUuid == null ? List.of() : List.of(rubricUuid);
+    }
 
     @JsonProperty(value = "item_type_display", access = JsonProperty.Access.READ_ONLY)
     @Schema(accessMode = Schema.AccessMode.READ_ONLY, example = "Quiz line item")

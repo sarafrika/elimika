@@ -170,7 +170,7 @@ class SkillEvidenceIntegrationTest {
         performance.setTitle("Performance");
         performance.setWeightPercentage(new BigDecimal("100.00"));
         performance.setAggregationStrategy(CourseAssessmentAggregationStrategy.POINTS_SUM);
-        performance.setRubricUuid(rubric.getUuid());
+        performance.setRubricUuids(List.of(rubric.getUuid()));
         performance.setPerLesson(false);
         performance.setIsRequired(true);
         performance.setActive(true);
@@ -181,7 +181,7 @@ class SkillEvidenceIntegrationTest {
         recital.setCourseAssessmentUuid(performance.getUuid());
         recital.setTitle("Recital");
         recital.setItemType(CourseAssessmentLineItemType.PERFORMANCE);
-        recital.setRubricUuid(rubric.getUuid());
+        recital.setRubricUuids(List.of(rubric.getUuid()));
         recital.setMaxScore(new BigDecimal("8.00"));
         recital.setDisplayOrder(1);
         recital.setActive(true);
