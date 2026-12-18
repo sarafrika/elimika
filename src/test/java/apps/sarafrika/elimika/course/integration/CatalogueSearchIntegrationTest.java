@@ -325,19 +325,22 @@ class CatalogueSearchIntegrationTest {
     // ===== RUBRICS =====
 
     @Test
-    @DisplayName("Rubric discovery finds public rubrics; private ones stay with their author")
+    @DisplayName("Rubrics are private to their author: creators search only their own, discovery is admin-only")
     void rubricSearch() throws Exception {
-        search("/api/v1/rubrics/discovery/search", "presentaton", OUTSIDER_SUBJECT)
+        // Discovery is platform-wide and therefore for admins only, is_public notwithstanding.
+        search("/api/v1/rubrics/discovery/search", "presentaton", ADMIN_SUBJECT)
                 .andExpect(jsonPath("$.data.content[*].uuid").value(containsInAnyOrder(publicRubric.toString())));
-        search("/api/v1/rubrics/discovery/search", "laboratory", CREATOR_SUBJECT)
-                .andExpect(jsonPath("$.data.content.length()").value(0));
-        // Rubric listings are management-only; an unrelated instructor sees public rubrics only.
+        mockMvc.perform(get("/api/v1/rubrics/discovery/search").param("q", "presentation").with(jwt(OUTSIDER_SUBJECT)))
+                .andExpect(status().isForbidden());
+        // Another creator's rubric is invisible even when flagged public: an unrelated instructor sees none.
         search("/api/v1/rubrics/search", "presentation", TRAINER_SUBJECT)
-                .andExpect(jsonPath("$.data.content[*].uuid").value(containsInAnyOrder(publicRubric.toString())));
+                .andExpect(jsonPath("$.data.content.length()").value(0));
         search("/api/v1/rubrics/search", "laboratory", TRAINER_SUBJECT)
                 .andExpect(jsonPath("$.data.content.length()").value(0));
         search("/api/v1/rubrics/search", "laboratry", CREATOR_SUBJECT)
                 .andExpect(jsonPath("$.data.content[*].uuid").value(containsInAnyOrder(privateRubric.toString())));
+        search("/api/v1/rubrics/search", "presentation", CREATOR_SUBJECT)
+                .andExpect(jsonPath("$.data.content[*].uuid").value(containsInAnyOrder(publicRubric.toString())));
     }
 
     @Test
@@ -345,25 +348,25 @@ class CatalogueSearchIntegrationTest {
     void rubricDiscoveryByType() throws Exception {
         for (String type : List.of("assignment", "ASSIGNMENT")) {
             mockMvc.perform(get("/api/v1/rubrics/discovery/search").param("q", "presentation").param("type", type)
-                            .with(jwt(OUTSIDER_SUBJECT)))
+                            .with(jwt(ADMIN_SUBJECT)))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.content[*].uuid").value(containsInAnyOrder(publicRubric.toString())));
-            mockMvc.perform(get("/api/v1/rubrics/discovery/search").param("type", type).with(jwt(OUTSIDER_SUBJECT)))
+            mockMvc.perform(get("/api/v1/rubrics/discovery/search").param("type", type).with(jwt(ADMIN_SUBJECT)))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.content[*].uuid").value(containsInAnyOrder(publicRubric.toString())));
         }
         // A part of the type no longer matches: the type is an exact filter, not a substring search.
-        mockMvc.perform(get("/api/v1/rubrics/discovery/search").param("type", "assign").with(jwt(OUTSIDER_SUBJECT)))
+        mockMvc.perform(get("/api/v1/rubrics/discovery/search").param("type", "assign").with(jwt(ADMIN_SUBJECT)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.content.length()").value(0));
         mockMvc.perform(get("/api/v1/rubrics/discovery/search").param("q", "presentation").param("type", "assign")
-                        .with(jwt(OUTSIDER_SUBJECT)))
+                        .with(jwt(ADMIN_SUBJECT)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.content.length()").value(0));
 
         searchProperties.getReadEnabled().put(RubricSearchSource.INDEX, false);
         try {
-            mockMvc.perform(get("/api/v1/rubrics/discovery/search").param("q", "presentation").with(jwt(OUTSIDER_SUBJECT)))
+            mockMvc.perform(get("/api/v1/rubrics/discovery/search").param("q", "presentation").with(jwt(ADMIN_SUBJECT)))
                     .andExpect(status().isServiceUnavailable())
                     .andExpect(jsonPath("$.message").value("Search is unavailable"));
         } finally {

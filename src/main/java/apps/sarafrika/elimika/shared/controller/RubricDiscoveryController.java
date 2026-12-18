@@ -9,6 +9,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
@@ -31,7 +32,9 @@ import java.util.UUID;
 @RestController
 @RequestMapping(RubricDiscoveryController.API_ROOT_PATH)
 @RequiredArgsConstructor
-@Tag(name = "Rubric Discovery", description = "Discovery and search functionality for finding reusable rubrics")
+@PreAuthorize("@domainSecurityService.isPlatformAdmin()")
+@Tag(name = "Rubric Discovery", description = "Platform-wide rubric listings for administrators. Rubrics are private to "
+        + "the course creator who made them; creators search their own through /api/v1/rubrics/search.")
 public class RubricDiscoveryController {
 
     public static final String API_ROOT_PATH = "/api/v1/rubrics/discovery";

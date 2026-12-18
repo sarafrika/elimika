@@ -826,7 +826,7 @@ public class CourseSecurityServiceImpl implements CourseSecuritySpi {
             if (rubric == null) {
                 return false;
             }
-            if (Boolean.TRUE.equals(rubric.getIsPublic()) || isRubricOwner(rubricUuid)) {
+            if (isRubricOwner(rubricUuid)) {
                 return true;
             }
             List<UUID> usingCourses = assessmentRubricRepository.findCourseUuidsUsingRubric(rubricUuid);
@@ -843,16 +843,11 @@ public class CourseSecurityServiceImpl implements CourseSecuritySpi {
     }
 
     /**
-     * True when the caller may attach the rubric to a course: it is public or their own.
+     * True when the caller may attach the rubric to a course: only its author may. Rubrics are not
+     * shared between course creators.
      */
     public boolean canUseRubric(UUID rubricUuid) {
-        if (rubricUuid == null) {
-            return false;
-        }
-        boolean isPublic = assessmentRubricRepository.findByUuid(rubricUuid)
-                .map(rubric -> Boolean.TRUE.equals(rubric.getIsPublic()))
-                .orElse(false);
-        return isPublic || isRubricOwner(rubricUuid);
+        return rubricUuid != null && isRubricOwner(rubricUuid);
     }
 
     /**
