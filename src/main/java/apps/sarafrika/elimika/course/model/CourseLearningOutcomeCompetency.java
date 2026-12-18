@@ -15,8 +15,8 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * One competency a learning outcome develops: a skill from the taxonomy and, in marking order, the
- * rubrics that evidence it. Every rubric linked this way across a course's outcomes makes up the
+ * One competency a learning outcome develops, named by the course creator, and, in marking order,
+ * the rubrics that evidence it. Every rubric linked this way across a course's outcomes makes up the
  * course's master rubric, the only rubrics its assessment components may newly attach.
  */
 @Entity
@@ -29,6 +29,11 @@ public class CourseLearningOutcomeCompetency extends BaseEntity {
     @Column(name = "outcome_uuid")
     private UUID outcomeUuid;
 
+    /** The creator's own name for the competency; unique within the outcome, case-insensitively. */
+    @Column(name = "name")
+    private String name;
+
+    /** Optional link to the platform taxonomy, reserved for admins. Never written by creators. */
     @Column(name = "skill_uuid")
     private UUID skillUuid;
 
@@ -40,15 +45,16 @@ public class CourseLearningOutcomeCompetency extends BaseEntity {
     @Column(name = "display_order")
     private Integer displayOrder;
 
-    public CourseLearningOutcomeCompetency(UUID outcomeUuid, UUID skillUuid, List<UUID> rubricUuids,
-                                           Integer displayOrder) {
+    public CourseLearningOutcomeCompetency(UUID outcomeUuid, String name, List<UUID> rubricUuids, Integer displayOrder) {
         this.outcomeUuid = outcomeUuid;
-        this.skillUuid = skillUuid;
+        this.name = name;
         this.rubricUuids = new ArrayList<>(rubricUuids);
         this.displayOrder = displayOrder;
     }
 
     public CourseLearningOutcomeCompetency copyTo(UUID targetOutcomeUuid) {
-        return new CourseLearningOutcomeCompetency(targetOutcomeUuid, skillUuid, rubricUuids, displayOrder);
+        CourseLearningOutcomeCompetency copy = new CourseLearningOutcomeCompetency(targetOutcomeUuid, name, rubricUuids, displayOrder);
+        copy.setSkillUuid(skillUuid);
+        return copy;
     }
 }

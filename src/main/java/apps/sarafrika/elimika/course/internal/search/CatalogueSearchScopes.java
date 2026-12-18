@@ -63,16 +63,18 @@ public final class CatalogueSearchScopes {
      * Mirrors {@code AssessmentRubricServiceImpl#visibleToCaller}: public rubrics plus the caller's
      * own, everything for a platform admin.
      */
+    private static final UUID NO_CREATOR = new UUID(0L, 0L);
+
     public static SearchScope rubrics(boolean platformAdmin, UUID courseCreatorUuid) {
         if (platformAdmin) {
             return SearchScope.unrestricted(PLATFORM_ADMIN);
         }
-        SearchFilter shared = SearchFilter.eq(RubricSearchSource.IS_PUBLIC, true);
+        // Rubrics are private to their author: a caller who is not a course creator sees none.
         if (courseCreatorUuid == null) {
-            return SearchScope.of(shared, "public-rubrics");
+            return SearchScope.of(SearchFilter.eq(RubricSearchSource.COURSE_CREATOR_UUID, NO_CREATOR), "no-rubrics");
         }
-        return SearchScope.of(SearchFilter.or(shared, SearchFilter.eq(RubricSearchSource.COURSE_CREATOR_UUID, courseCreatorUuid)),
-                "public-rubrics+creator:" + courseCreatorUuid);
+        return SearchScope.of(SearchFilter.eq(RubricSearchSource.COURSE_CREATOR_UUID, courseCreatorUuid),
+                "creator:" + courseCreatorUuid);
     }
 
     /**

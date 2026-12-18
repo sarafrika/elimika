@@ -11,8 +11,8 @@ import java.util.UUID;
  * competencies it develops, each with the rubrics that evidence it.
  */
 @Schema(name = "CourseLearningOutcome",
-        description = "What learners can do by the end of a course, the competencies it develops and, per "
-                + "competency, the rubrics that evidence it")
+        description = "What learners can do by the end of a course, the competencies it develops (named by the "
+                + "creator) and, per competency, the rubrics that evidence it")
 public record CourseLearningOutcomeDTO(
         @Schema(description = "**[READ-ONLY]** Identifier of the outcome.", accessMode = Schema.AccessMode.READ_ONLY)
         @JsonProperty("uuid") UUID uuid,
@@ -33,16 +33,13 @@ public record CourseLearningOutcomeDTO(
 ) {
 
     @Schema(name = "CourseLearningOutcomeCompetency",
-            description = "A competency an outcome develops (a skill from the taxonomy) and the rubrics that evidence it")
+            description = "A competency an outcome develops, named by the course creator, and the rubrics that evidence it")
     public record Competency(
-            @Schema(description = "**[READ-ONLY]** Identifier of the competency link.", accessMode = Schema.AccessMode.READ_ONLY)
+            @Schema(description = "**[READ-ONLY]** Identifier of the competency.", accessMode = Schema.AccessMode.READ_ONLY)
             @JsonProperty("uuid") UUID uuid,
 
-            @Schema(description = "The competency: a skill from the skills taxonomy.")
-            @JsonProperty("skill_uuid") UUID skillUuid,
-
-            @Schema(description = "**[READ-ONLY]** Name of the competency.", accessMode = Schema.AccessMode.READ_ONLY)
-            @JsonProperty("skill_name") String skillName,
+            @Schema(description = "The competency's name, as the course creator wrote it.", example = "Rhythmic Accuracy")
+            @JsonProperty("name") String name,
 
             @Schema(description = "Rubrics that evidence the competency, in order. Together across the course's outcomes "
                     + "these are the course's master rubric: the only rubrics an assessment component or line item "

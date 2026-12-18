@@ -73,36 +73,6 @@ public class SkillService {
         return created;
     }
 
-    /** The outcome of {@link #propose}: the skill, and whether this call added it to the taxonomy. */
-    public record Proposal(SkillDTO skill, boolean created) {
-    }
-
-    /**
-     * A course creator names a competency. The name is matched against the taxonomy by slug and alias,
-     * like free-text instructor skills; a match is reused so the same competency keeps one identity
-     * across courses (and in the Skills Wallet). Otherwise the skill is added, active, with no parent.
-     * A retired match is not revived: an admin retired it on purpose.
-     */
-    public Proposal propose(String rawName) {
-        String name = normaliseSpaces(rawName);
-        String slug = SkillSlugs.slugify(name);
-        if (slug.isEmpty()) {
-            throw new IllegalArgumentException("A skill name must contain at least one letter a-z or digit");
-        }
-        Optional<Skill> existing = skillRepository.findBySlug(slug)
-                .or(() -> skillRepository.findAllByOrderByNameAsc().stream()
-                        .filter(skill -> skill.aliasList().stream().map(SkillSlugs::slugify).anyMatch(slug::equals))
-                        .findFirst());
-        if (existing.isPresent()) {
-            Skill match = existing.get();
-            if (!match.isActive()) {
-                throw new IllegalStateException("'" + match.getName() + "' is a retired skill; ask a platform admin to restore it");
-            }
-            return new Proposal(toDto(match), false);
-        }
-        return new Proposal(create(new SkillRequest(name, null, null, List.of(), true)), true);
-    }
-
     public SkillDTO update(UUID uuid, SkillRequest request) {
         Skill skill = find(uuid);
         apply(skill, request);

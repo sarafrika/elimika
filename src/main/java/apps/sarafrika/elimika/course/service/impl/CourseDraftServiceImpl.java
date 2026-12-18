@@ -150,11 +150,13 @@ public class CourseDraftServiceImpl implements CourseDraftService {
      * course's current outcomes alone.
      * 6 — an outcome's competencies as rows under {@code competencies}, each with its skill and rubric
      * list. A v5 outcome's own {@code skill_uuid} and {@code rubric_uuids} are read as its one competency.
+     * 7 — competencies carry the creator's {@code name}; {@code skill_uuid} is optional. Restoring a v6
+     * row names each competency after its skill.
      * <p>
      * Rows written before this field existed have no {@code schema_version} key at all; read
      * an absent key as 1.
      */
-    static final int SNAPSHOT_SCHEMA_VERSION = 6;
+    static final int SNAPSHOT_SCHEMA_VERSION = 7;
 
     // ---------------------------------------------------------------- open / find
 
@@ -1315,8 +1317,8 @@ public class CourseDraftServiceImpl implements CourseDraftService {
     }
 
     /**
-     * Replaces the draft's cloned outcomes with the snapshot's. A competency or rubric deleted since is
-     * dropped from its outcome rather than failing the restore.
+     * Replaces the draft's cloned outcomes with the snapshot's. A rubric deleted since is dropped from
+     * its competency rather than failing the restore; a v6 competency takes its skill's name.
      */
     private void restoreLearningOutcomes(UUID draftCourseUuid, JsonNode outcomes) {
         learningOutcomeRepository.deleteAll(
@@ -1328,9 +1330,8 @@ public class CourseDraftServiceImpl implements CourseDraftService {
                 Optional.ofNullable(uuid(competency, "skill_uuid")).ifPresent(snapshotSkills::add);
             }
         }
-        Set<UUID> existingSkills = skillLookupService.findByUuids(snapshotSkills).stream()
-                .map(SkillSummary::uuid)
-                .collect(Collectors.toSet());
+        Map<UUID, String> skillNames = skillLookupService.findByUuids(snapshotSkills).stream()
+                .collect(Collectors.toMap(SkillSummary::uuid, SkillSummary::name));
         int displayOrder = 0;
         for (JsonNode node : outcomes) {
             String description = text(node, "description");
@@ -1339,18 +1340,24 @@ public class CourseDraftServiceImpl implements CourseDraftService {
             }
             CourseLearningOutcome outcome = learningOutcomeRepository.save(
                     new CourseLearningOutcome(draftCourseUuid, description, ++displayOrder));
-            Set<UUID> linked = new HashSet<>();
+            Set<String> linked = new HashSet<>();
             int competencyOrder = 0;
             for (JsonNode competencyNode : competencyNodes(node)) {
                 UUID skillUuid = uuid(competencyNode, "skill_uuid");
-                if (skillUuid == null || !existingSkills.contains(skillUuid) || !linked.add(skillUuid)) {
+                String name = text(competencyNode, "name");
+                if ((name == null || name.isBlank()) && skillUuid != null) {
+                    name = skillNames.get(skillUuid);
+                }
+                if (name == null || name.isBlank() || !linked.add(name.trim().toLowerCase(java.util.Locale.ROOT))) {
                     continue;
                 }
                 List<UUID> rubrics = rubricUuids(competencyNode).stream()
                         .filter(assessmentRubricRepository::existsByUuid)
                         .toList();
-                learningOutcomeCompetencyRepository.save(
-                        new CourseLearningOutcomeCompetency(outcome.getUuid(), skillUuid, rubrics, ++competencyOrder));
+                CourseLearningOutcomeCompetency competency =
+                        new CourseLearningOutcomeCompetency(outcome.getUuid(), name.trim(), rubrics, ++competencyOrder);
+                competency.setSkillUuid(skillUuid != null && skillNames.containsKey(skillUuid) ? skillUuid : null);
+                learningOutcomeCompetencyRepository.save(competency);
             }
         }
     }
@@ -1578,6 +1585,7 @@ public class CourseDraftServiceImpl implements CourseDraftService {
                     .findByOutcomeUuidOrderByDisplayOrderAscIdAsc(outcome.getUuid())) {
                 ObjectNode cn = competencies.addObject();
                 cn.put("uuid", str(competency.getUuid()));
+                cn.put("name", competency.getName());
                 cn.put("skill_uuid", str(competency.getSkillUuid()));
                 ArrayNode competencyRubrics = cn.putArray("rubric_uuids");
                 competency.getRubricUuids().forEach(rubricUuid -> {

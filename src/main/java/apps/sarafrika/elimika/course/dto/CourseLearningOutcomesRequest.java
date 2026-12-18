@@ -22,7 +22,7 @@ import java.util.UUID;
                       "description": "Play a C major scale hands together",
                       "competencies": [
                         {
-                          "skill_uuid": "0f8fad5b-d9cb-469f-a165-70867728950e",
+                          "name": "Note Reading Accuracy",
                           "rubric_uuids": ["7c9e6679-7425-40de-944b-e07fc1f90ae7"]
                         }
                       ]
@@ -50,8 +50,8 @@ public record CourseLearningOutcomesRequest(
             @Size(max = 500, message = "An outcome must not exceed 500 characters")
             @JsonProperty("description") String description,
 
-            @Schema(description = "**[REQUIRED]** The competencies the outcome develops, in order, each a skill from "
-                    + "GET /api/v1/skills with the rubrics that evidence it. At least one.")
+            @Schema(description = "**[REQUIRED]** The competencies the outcome develops, in order, each named by the "
+                    + "creator with the rubrics that evidence it. At least one.")
             @NotEmpty(message = "competencies is required: link each outcome to at least one competency")
             @Size(max = 10, message = "An outcome can develop at most 10 competencies")
             @Valid
@@ -61,13 +61,14 @@ public record CourseLearningOutcomesRequest(
 
     @Schema(name = "CourseLearningOutcomesRequestCompetency")
     public record Competency(
-            @Schema(description = "**[OPTIONAL]** An existing competency link of this outcome to keep its identifier; "
-                    + "omit for a new one. A new link naming a skill the outcome already has reuses that link.")
+            @Schema(description = "**[OPTIONAL]** An existing competency of this outcome to keep its identifier; "
+                    + "omit for a new one. A new competency whose name the outcome already has reuses that row.")
             @JsonProperty("uuid") UUID uuid,
 
-            @Schema(description = "**[REQUIRED]** The competency: a skill from GET /api/v1/skills.")
-            @NotNull(message = "skill_uuid is required on every competency")
-            @JsonProperty("skill_uuid") UUID skillUuid,
+            @Schema(description = "**[REQUIRED]** The competency's name. Unique within the outcome, ignoring case.")
+            @NotBlank(message = "name is required on every competency")
+            @Size(max = 255, message = "A competency name must not exceed 255 characters")
+            @JsonProperty("name") String name,
 
             @Schema(description = "**[OPTIONAL]** Rubrics that evidence the competency, in order. Omit or [] for none.")
             @Size(max = 20, message = "A competency can link at most 20 rubrics")
@@ -75,6 +76,11 @@ public record CourseLearningOutcomesRequest(
     ) {
         public List<UUID> rubrics() {
             return rubricUuids == null ? List.of() : rubricUuids;
+        }
+
+        /** The name as stored: trimmed, inner whitespace collapsed. */
+        public String cleanName() {
+            return name == null ? "" : name.trim().replaceAll("\\s+", " ");
         }
     }
 }
