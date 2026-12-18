@@ -1,3 +1,10 @@
+# [2.206.0](https://github.com/sarafrika/elimika/compare/v2.205.0...v2.206.0) (2026-12-18)
+
+
+### Features
+
+* **course:** name competencies per course and keep rubrics private to their author ([#286](https://github.com/sarafrika/elimika/issues/286)) ([2a1430f](https://github.com/sarafrika/elimika/commit/2a1430f9b0ee25b1ff2f51f3b76577e311c190e4))
+
 # [2.205.0](https://github.com/sarafrika/elimika/compare/v2.204.1...v2.205.0) (2026-12-18)
 
 
