@@ -257,19 +257,19 @@ def ensure_rubric(owner, creator_uuid, title, public):
 #
 # The course the Assessment Engine Masterclass reference is built around. Everything the client reads about
 # outcomes, competencies and rubrics on the demo uses this data, so it stays in the client's own words:
-# five learning outcomes (CLO-01..05), six competencies (CMP-01..06) as taxonomy skills, and one rubric per
+# five learning outcomes (CLO-01..05), six competencies (CMP-01..06) named on the course, and one rubric per
 # competency whose criteria are that competency's evaluation criteria (RC-01..11) on a 0-4 rating scale.
 
 PIANO_COURSE = "Sight-Reading Piano"
 
-# (name, aliases): the Course Competency Registry. Order is CMP-01..06.
+# The Course Competency Registry, CMP-01..06. Competencies are the creator's own names on the course.
 PIANO_COMPETENCIES = [
-    ("Note Value Recognition", ["note values", "CMP-01"]),
-    ("Rhythmic Interpretation", ["rhythm reading", "CMP-02"]),
-    ("Pulse Control", ["steady beat", "CMP-03"]),
-    ("Rhythmic Accuracy", ["CMP-04"]),
-    ("Note Reading Accuracy", ["pitch reading", "CMP-05"]),
-    ("Sight-Reading Fluency", ["sight reading", "CMP-06"]),
+    "Note Value Recognition",
+    "Rhythmic Interpretation",
+    "Pulse Control",
+    "Rhythmic Accuracy",
+    "Note Reading Accuracy",
+    "Sight-Reading Fluency",
 ]
 
 # The 0-4 rating scale; level_order 1 is the highest. A rating of 3 is the minimum acceptable standard.
@@ -394,11 +394,6 @@ PIANO_LESSONS = [
 ]
 
 
-def ensure_piano_competencies():
-    parent = ensure_skill("Piano Sight-Reading", ["sight-reading piano"])
-    return {name: ensure_skill(name, aliases, parent) for name, aliases in PIANO_COMPETENCIES}
-
-
 def ensure_piano_rubric(owner, creator_uuid, competency, criteria):
     """One rubric per competency: its criteria on the 0-4 scale, every cell described."""
     title = f"{competency} Rubric"
@@ -466,21 +461,21 @@ def ensure_piano_course(owner, creator_uuid, categories, level):
     return uuid
 
 
-def ensure_piano_outcomes(owner, course_uuid, skills, rubrics):
+def ensure_piano_outcomes(owner, course_uuid, rubrics):
     """PUT the blueprint, keeping the uuids of outcomes and competencies that already match."""
     current = must(call("GET", f"/api/v1/courses/{course_uuid}/learning-outcomes", owner), "read piano outcomes")
     by_description = {o["description"]: o for o in current}
     outcomes = []
     for description, competencies in PIANO_OUTCOMES:
         existing = by_description.get(description, {})
-        existing_competencies = {c["skill_uuid"]: c for c in existing.get("competencies", [])}
+        existing_competencies = {c["name"]: c for c in existing.get("competencies", [])}
         items = []
         for name in competencies:
-            kept = existing_competencies.get(skills[name], {})
-            items.append({"uuid": kept.get("uuid"), "skill_uuid": skills[name], "rubric_uuids": [rubrics[name]]})
+            kept = existing_competencies.get(name, {})
+            items.append({"uuid": kept.get("uuid"), "name": name, "rubric_uuids": [rubrics[name]]})
         outcomes.append({"uuid": existing.get("uuid"), "description": description, "competencies": items})
-    desired = [(o["description"], [(c["skill_uuid"], c["rubric_uuids"]) for c in o["competencies"]]) for o in outcomes]
-    actual = [(o["description"], [(c["skill_uuid"], c["rubric_uuids"]) for c in o.get("competencies", [])])
+    desired = [(o["description"], [(c["name"], c["rubric_uuids"]) for c in o["competencies"]]) for o in outcomes]
+    actual = [(o["description"], [(c["name"], c["rubric_uuids"]) for c in o.get("competencies", [])])
               for o in current]
     if desired != actual:
         must(call("PUT", f"/api/v1/courses/{course_uuid}/learning-outcomes", owner, {"outcomes": outcomes}),
@@ -490,14 +485,11 @@ def ensure_piano_outcomes(owner, course_uuid, skills, rubrics):
 def seed_piano(owner, creator_uuid):
     music = ensure_category("Music")
     piano = ensure_category("Piano", music)
-    skills = ensure_piano_competencies()
     rubrics = {name: ensure_piano_rubric(owner, creator_uuid, name, criteria)
                for name, criteria in PIANO_MASTER_RUBRIC.items()}
     course = ensure_piano_course(owner, creator_uuid, [music, piano], ensure_difficulty("Beginner", 1))
-    ensure_course_skills(owner, course, [(skills[name], "beginner", 5 if name == "Sight-Reading Fluency" else 3)
-                                         for name, _ in PIANO_COMPETENCIES])
-    ensure_piano_outcomes(owner, course, skills, rubrics)
-    log(f"piano: course={course} competencies={len(skills)} rubrics={len(rubrics)}")
+    ensure_piano_outcomes(owner, course, rubrics)
+    log(f"piano: course={course} competencies={len(PIANO_COMPETENCIES)} rubrics={len(rubrics)}")
     return course
 
 

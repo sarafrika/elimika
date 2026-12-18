@@ -147,7 +147,8 @@ public class AssessmentRubricServiceImpl implements AssessmentRubricService {
     }
 
     /**
-     * Public rubrics, plus the ones the caller authored as a course creator.
+     * The rubrics the caller authored as a course creator. Rubrics are private to their author: no
+     * creator sees or reuses another's, whatever {@code is_public} says.
      */
     private Specification<AssessmentRubric> visibleToCaller() {
         return visibleTo(domainSecurityService.getCurrentCourseCreatorUuid());
@@ -155,8 +156,8 @@ public class AssessmentRubricServiceImpl implements AssessmentRubricService {
 
     private static Specification<AssessmentRubric> visibleTo(UUID courseCreatorUuid) {
         return (root, query, cb) -> courseCreatorUuid == null
-                ? cb.isTrue(root.get("isPublic"))
-                : cb.or(cb.isTrue(root.get("isPublic")), cb.equal(root.get("courseCreatorUuid"), courseCreatorUuid));
+                ? cb.disjunction()
+                : cb.equal(root.get("courseCreatorUuid"), courseCreatorUuid);
     }
 
     private static Specification<AssessmentRubric> publicAndActive() {
