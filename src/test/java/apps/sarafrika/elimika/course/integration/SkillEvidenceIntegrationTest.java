@@ -65,7 +65,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Testcontainers
 @RecordApplicationEvents
-@Import({apps.sarafrika.elimika.course.internal.OutcomeLinkedRubrics.class, CourseGradeBookServiceImpl.class, apps.sarafrika.elimika.course.internal.CourseResultService.class,
+@Import({apps.sarafrika.elimika.course.internal.OutcomeLinkedRubrics.class, CourseGradeBookServiceImpl.class, apps.sarafrika.elimika.course.internal.CourseResultService.class, apps.sarafrika.elimika.course.internal.CompetencyAttainmentService.class,
         apps.sarafrika.elimika.course.internal.GradeRevisionRecorder.class,
         apps.sarafrika.elimika.course.internal.CourseProgressReportBuilder.class,
         ProgramSkillEvidenceRecorder.class, SkillLevelService.class, SkillEvidenceIntegrationTest.TestConfig.class})
