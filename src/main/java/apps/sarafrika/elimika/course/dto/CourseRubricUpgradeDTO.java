@@ -18,6 +18,8 @@ public record CourseRubricUpgradeDTO(
         @JsonProperty("competencies") int competencies,
         @JsonProperty("components") int components,
         @JsonProperty("line_items") int lineItems,
+        @Schema(description = "Assignments and quizzes whose own rubric pointer now names the new version.")
+        @JsonProperty("tasks") int tasks,
         @Schema(description = "Task criteria selections moved to the matching criterion of the new version.")
         @JsonProperty("criteria_rows") int criteriaRows,
         @Schema(description = "Competency evidence rows moved to the matching criterion of the new version.")

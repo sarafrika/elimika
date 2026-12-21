@@ -6,11 +6,14 @@ import apps.sarafrika.elimika.course.factory.CourseAssessmentLineItemFactory;
 import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemRubricEvaluationRowDTO;
 import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemRubricEvaluationSetDTO;
 import apps.sarafrika.elimika.course.model.AssessmentRubric;
+import apps.sarafrika.elimika.course.repository.LessonRepository;
+import apps.sarafrika.elimika.course.repository.AssignmentRepository;
+import apps.sarafrika.elimika.course.model.Lesson;
+import apps.sarafrika.elimika.course.model.Assignment;
 import apps.sarafrika.elimika.course.model.Course;
 import apps.sarafrika.elimika.course.model.CourseAssessment;
 import apps.sarafrika.elimika.course.model.CourseAssessmentLineItem;
 import apps.sarafrika.elimika.course.model.CourseEnrollment;
-import apps.sarafrika.elimika.course.model.Lesson;
 import apps.sarafrika.elimika.course.model.RubricCriteria;
 import apps.sarafrika.elimika.course.model.RubricScoringLevel;
 import apps.sarafrika.elimika.course.repository.AssessmentRubricRepository;
@@ -19,7 +22,6 @@ import apps.sarafrika.elimika.course.repository.CourseAssessmentLineItemScoreRep
 import apps.sarafrika.elimika.course.repository.CourseAssessmentRepository;
 import apps.sarafrika.elimika.course.repository.CourseEnrollmentRepository;
 import apps.sarafrika.elimika.course.repository.CourseRepository;
-import apps.sarafrika.elimika.course.repository.LessonRepository;
 import apps.sarafrika.elimika.course.repository.RubricCriteriaRepository;
 import apps.sarafrika.elimika.course.repository.RubricScoringLevelRepository;
 import apps.sarafrika.elimika.course.service.impl.CourseGradeBookServiceImpl;
@@ -108,6 +110,7 @@ class TaskCriteriaGradingIntegrationTest {
     @Autowired private RubricScoringLevelRepository scoringLevelRepository;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private LessonRepository lessonRepository;
+    @Autowired private AssignmentRepository assignmentRepository;
 
     private UUID courseCreatorUuid;
     private UUID studentUuid;
@@ -242,6 +245,39 @@ class TaskCriteriaGradingIntegrationTest {
                 CourseAssessmentLineItemFactory.toDTO(wanted, List.of())))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("cell for lesson 6");
         assertThat(lineItemRepository.findByUuid(s.item().getUuid()).orElseThrow().getLessonUuid()).isNull();
+    }
+
+    @Test
+    @DisplayName("a task's own rubric pointer follows the first rubric its gradebook line item marks against")
+    void lineItemRubricMirrorsOntoTheTask() {
+        Setup s = setup();
+        Lesson lesson = new Lesson();
+        lesson.setCourseUuid(s.course().getUuid());
+        lesson.setLessonNumber(2);
+        lesson.setTitle("Whole and half notes");
+        lesson.setStatus(ContentStatus.PUBLISHED);
+        lesson.setActive(true);
+        lesson = lessonRepository.saveAndFlush(lesson);
+        Assignment assignment = new Assignment();
+        assignment.setLessonUuid(lesson.getUuid());
+        assignment.setTitle("Whole and half note piece");
+        assignment.setMaxPoints(new BigDecimal("100.00"));
+        assignment.setIsPublished(true);
+        assignment = assignmentRepository.saveAndFlush(assignment);
+        assertThat(assignment.getRubricUuid()).isNull();
+
+        CourseAssessmentLineItem item = new CourseAssessmentLineItem();
+        item.setCourseAssessmentUuid(s.assessment().getUuid());
+        item.setTitle(assignment.getTitle());
+        item.setItemType(CourseAssessmentLineItemType.PERFORMANCE);
+        item.setAssignmentUuid(assignment.getUuid());
+        item.setLessonUuid(lesson.getUuid());
+        item.setRubricUuids(new ArrayList<>(List.of(s.presentation().uuid(), s.technique().uuid())));
+        item.setMaxScore(new BigDecimal("100.00"));
+        item.setDisplayOrder(3);
+        item.setActive(true);
+        gradeBookService.createLineItem(s.course().getUuid(), s.assessment().getUuid(), CourseAssessmentLineItemFactory.toDTO(item));
+        assertThat(assignmentRepository.findByUuid(assignment.getUuid()).orElseThrow().getRubricUuid()).isEqualTo(s.presentation().uuid());
     }
 
     // ----------------------------------------------------------------- helpers
