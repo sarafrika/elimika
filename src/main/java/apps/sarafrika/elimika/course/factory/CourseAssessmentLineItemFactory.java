@@ -49,7 +49,9 @@ public class CourseAssessmentLineItemFactory {
                 entity.getLessonUuid(),
                 List.copyOf(entity.getRubricUuids()),
                 criteria == null ? List.of() : List.copyOf(criteria),
-                evidence == null ? List.of() : List.copyOf(evidence)
+                evidence == null ? List.of() : List.copyOf(evidence),
+                entity.getPassMarkPercentage(),
+                entity.getMandatoryPass()
         );
     }
 
@@ -74,6 +76,8 @@ public class CourseAssessmentLineItemFactory {
         entity.setDisplayOrder(dto.displayOrder());
         entity.setActive(dto.active());
         entity.setDueAt(dto.dueAt());
+        entity.setPassMarkPercentage(dto.passMarkPercentage());
+        entity.setMandatoryPass(dto.mandatoryPass());
         entity.setCreatedDate(dto.createdDate());
         entity.setCreatedBy(dto.createdBy());
         entity.setLastModifiedDate(dto.updatedDate());

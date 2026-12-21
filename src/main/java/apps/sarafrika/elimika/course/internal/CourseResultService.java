@@ -1,6 +1,9 @@
 package apps.sarafrika.elimika.course.internal;
 
 import apps.sarafrika.elimika.course.model.CourseAssessment;
+import apps.sarafrika.elimika.course.util.enums.MandatoryTaskFailure;
+import apps.sarafrika.elimika.course.repository.CourseAssessmentScoreRepository;
+import apps.sarafrika.elimika.course.model.CourseAssessmentScore;
 import apps.sarafrika.elimika.course.model.CourseAssessmentLineItem;
 import apps.sarafrika.elimika.course.model.CourseAssessmentLineItemRubricEvaluation;
 import apps.sarafrika.elimika.course.model.CourseAssessmentLineItemScore;
@@ -22,6 +25,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Objects;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -40,6 +44,8 @@ public class CourseResultService {
     private final CourseAssessmentLineItemRubricEvaluationRepository rubricEvaluationRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final CompetencyAttainmentService competencyAttainmentService;
+    private final CourseAssessmentPolicies assessmentPolicies;
+    private final CourseAssessmentScoreRepository courseAssessmentScoreRepository;
 
     public CourseResultStatus decide(CourseEnrollment enrollment, List<CourseAssessment> activeAssessments) {
         CourseResultStatus previous = enrollment.getResultStatus();
@@ -95,6 +101,40 @@ public class CourseResultService {
         BigDecimal finalGrade = enrollment.getFinalGrade();
         if (passMark != null && (finalGrade == null || finalGrade.compareTo(passMark) < 0)) {
             return CourseResultStatus.FAILED;
+        }
+        CourseAssessmentPolicies.Effective policy = assessmentPolicies.effective(enrollment.getCourseUuid());
+        // Attendance gate: the attendance component's percentage must reach the policy's minimum.
+        if (policy.minimumAttendancePercentage() != null) {
+            boolean attendanceBelow = activeAssessments.stream()
+                    .filter(assessment -> Boolean.TRUE.equals(assessment.getSyncClassAttendance()))
+                    .map(assessment -> courseAssessmentScoreRepository.findByEnrollmentUuidAndAssessmentUuid(enrollment.getUuid(), assessment.getUuid()))
+                    .flatMap(java.util.Optional::stream)
+                    .map(CourseAssessmentScore::getPercentage)
+                    .filter(Objects::nonNull)
+                    .anyMatch(percentage -> percentage.compareTo(policy.minimumAttendancePercentage()) < 0);
+            if (attendanceBelow) {
+                return CourseResultStatus.FAILED;
+            }
+        }
+        // Must-pass tasks: under block_completion one below its pass mark fails the course (zero_task is applied in the aggregation).
+        if (policy.mandatoryTaskFailure() == MandatoryTaskFailure.BLOCK_COMPLETION) {
+            List<CourseAssessmentLineItem> mustPass = lineItemRepository
+                    .findByCourseAssessmentUuidInOrderByDisplayOrderAscCreatedDateAsc(activeAssessments.stream().map(CourseAssessment::getUuid).toList())
+                    .stream()
+                    .filter(item -> !Boolean.FALSE.equals(item.getActive()) && Boolean.TRUE.equals(item.getMandatoryPass()))
+                    .toList();
+            if (!mustPass.isEmpty()) {
+                Map<UUID, CourseAssessmentLineItemScore> scores = lineItemScoreRepository
+                        .findByEnrollmentUuidAndLineItemUuidIn(enrollment.getUuid(), mustPass.stream().map(CourseAssessmentLineItem::getUuid).toList())
+                        .stream().collect(Collectors.toMap(CourseAssessmentLineItemScore::getLineItemUuid, score -> score));
+                for (CourseAssessmentLineItem item : mustPass) {
+                    CourseAssessmentLineItemScore score = scores.get(item.getUuid());
+                    BigDecimal taskPassMark = policy.taskPassMark(item.getPassMarkPercentage());
+                    if (taskPassMark != null && score != null && score.getPercentage() != null && score.getPercentage().compareTo(taskPassMark) < 0) {
+                        return CourseResultStatus.FAILED;
+                    }
+                }
+            }
         }
         // The academic grade passes; a competency the course requires that the evidence judged not attained still fails it.
         // One the evidence cannot judge yet (too few tasks mapped or graded) is a configuration gap, not a learner failure.

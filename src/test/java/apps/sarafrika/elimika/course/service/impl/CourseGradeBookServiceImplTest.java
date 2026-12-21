@@ -133,6 +133,8 @@ class CourseGradeBookServiceImplTest {
     @Mock
     private apps.sarafrika.elimika.course.internal.CompetencyAttainmentService competencyAttainmentService;
     @Mock
+    private apps.sarafrika.elimika.course.internal.CourseAssessmentPolicies assessmentPolicies;
+    @Mock
     private CourseResultService courseResultService;
     @Mock
     private GradeRevisionRecorder gradeRevisionRecorder;
@@ -174,8 +176,12 @@ class CourseGradeBookServiceImplTest {
                 enrollmentFeedbackRepository,
                 noSessionReportLocks(),
                 event -> { },
-                outcomeLinkedRubrics
+                outcomeLinkedRubrics,
+                assessmentPolicies
         );
+        lenient().when(assessmentPolicies.effective(any())).thenReturn(new apps.sarafrika.elimika.course.internal.CourseAssessmentPolicies.Effective(
+                null, null, apps.sarafrika.elimika.course.util.enums.MandatoryTaskFailure.BLOCK_COMPLETION, null,
+                apps.sarafrika.elimika.course.util.enums.SelectedAttempt.LATEST, new BigDecimal("100.00")));
     }
 
     @Test
@@ -397,6 +403,8 @@ class CourseGradeBookServiceImplTest {
                 null,
                 null,
                 null,
+                null,
+                null,
                 null
         );
 
@@ -448,6 +456,8 @@ class CourseGradeBookServiceImplTest {
                 null,
                 null,
                 true,
+                null,
+                null,
                 null,
                 null,
                 null,
