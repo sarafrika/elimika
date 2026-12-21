@@ -10,6 +10,7 @@ import apps.sarafrika.elimika.course.model.AssignmentAttachment;
 import apps.sarafrika.elimika.course.model.Course;
 import apps.sarafrika.elimika.course.model.CourseAssessment;
 import apps.sarafrika.elimika.course.model.CourseAssessmentLineItem;
+import apps.sarafrika.elimika.course.model.CourseAssessmentLineItemCriterion;
 import apps.sarafrika.elimika.course.model.CourseCategoryMapping;
 import apps.sarafrika.elimika.course.model.CourseLearningOutcome;
 import apps.sarafrika.elimika.course.model.CourseLearningOutcomeCompetency;
@@ -30,6 +31,7 @@ import apps.sarafrika.elimika.course.repository.RubricCriteriaRepository;
 import apps.sarafrika.elimika.course.repository.RubricScoringLevelRepository;
 import apps.sarafrika.elimika.course.repository.RubricScoringRepository;
 import apps.sarafrika.elimika.course.repository.AssignmentRepository;
+import apps.sarafrika.elimika.course.repository.CourseAssessmentLineItemCriterionRepository;
 import apps.sarafrika.elimika.course.repository.CourseAssessmentLineItemRepository;
 import apps.sarafrika.elimika.course.repository.CourseAssessmentRepository;
 import apps.sarafrika.elimika.course.repository.CourseCategoryMappingRepository;
@@ -114,6 +116,7 @@ public class CourseDraftServiceImpl implements CourseDraftService {
     private final LessonPracticeActivityRepository practiceActivityRepository;
     private final CourseAssessmentRepository assessmentRepository;
     private final CourseAssessmentLineItemRepository lineItemRepository;
+    private final CourseAssessmentLineItemCriterionRepository lineItemCriterionRepository;
     private final CourseRequirementRepository requirementRepository;
     private final CourseTrainingRequirementRepository trainingRequirementRepository;
     private final CoursePrerequisiteRepository prerequisiteRepository;
@@ -152,11 +155,13 @@ public class CourseDraftServiceImpl implements CourseDraftService {
      * list. A v5 outcome's own {@code skill_uuid} and {@code rubric_uuids} are read as its one competency.
      * 7 — competencies carry the creator's {@code name}; {@code skill_uuid} is optional. Restoring a v6
      * row names each competency after its skill.
+     * 8 — line items carry their task-specific {@code criteria} (rubric, criterion, weight). Older rows
+     * restore with no selection, i.e. every criterion equally weighted.
      * <p>
      * Rows written before this field existed have no {@code schema_version} key at all; read
      * an absent key as 1.
      */
-    static final int SNAPSHOT_SCHEMA_VERSION = 7;
+    static final int SNAPSHOT_SCHEMA_VERSION = 8;
 
     // ---------------------------------------------------------------- open / find
 
@@ -439,7 +444,8 @@ public class CourseDraftServiceImpl implements CourseDraftService {
                 if (mode == CloneMode.DRAFT) {
                     draftItem.setSourceLineItemUuid(liveItem.getUuid());
                 }
-                lineItemRepository.save(draftItem);
+                draftItem = lineItemRepository.save(draftItem);
+                copyLineItemCriteria(liveItem.getUuid(), draftItem.getUuid());
             }
         }
     }
@@ -798,6 +804,10 @@ public class CourseDraftServiceImpl implements CourseDraftService {
             target.setCourseAssessmentUuid(liveAssessmentUuid);
             target.setSourceLineItemUuid(null);
             target = lineItemRepository.save(target);
+            // The selection carries no learner data: replace the live rows with the draft's.
+            lineItemCriterionRepository.deleteByLineItemUuid(target.getUuid());
+            lineItemCriterionRepository.flush();
+            copyLineItemCriteria(draft.getUuid(), target.getUuid());
             retained.add(target.getUuid());
         }
 
@@ -1245,7 +1255,19 @@ public class CourseDraftServiceImpl implements CourseDraftService {
                 item.setDisplayOrder(integer(itemNode, "display_order"));
                 item.setRubricUuids(rubricUuids(itemNode));
                 item.setActive(bool(itemNode, "active"));
-                lineItemRepository.save(item);
+                item = lineItemRepository.save(item);
+                // A criterion deleted since the snapshot is dropped from the selection rather than failing the restore.
+                int order = 0;
+                for (JsonNode cn : itemNode.path("criteria")) {
+                    UUID rubricUuid = uuid(cn, "rubric_uuid");
+                    UUID criteriaUuid = uuid(cn, "criteria_uuid");
+                    if (rubricUuid == null || criteriaUuid == null
+                            || rubricCriteriaRepository.findByUuidAndRubricUuid(criteriaUuid, rubricUuid).isEmpty()) {
+                        continue;
+                    }
+                    lineItemCriterionRepository.save(new CourseAssessmentLineItemCriterion(
+                            item.getUuid(), rubricUuid, criteriaUuid, decimal(cn, "weight_percentage"), ++order));
+                }
             }
         }
     }
@@ -1546,6 +1568,16 @@ public class CourseDraftServiceImpl implements CourseDraftService {
                     itemRubrics.add(rubricUuid.toString());
                     note(referencedRubrics, rubricUuid);
                 });
+                ArrayNode itemCriteria = inode.putArray("criteria");
+                for (CourseAssessmentLineItemCriterion row :
+                        lineItemCriterionRepository.findByLineItemUuidOrderByDisplayOrderAscIdAsc(item.getUuid())) {
+                    ObjectNode cn = itemCriteria.addObject();
+                    cn.put("rubric_uuid", str(row.getRubricUuid()));
+                    cn.put("criteria_uuid", str(row.getCriteriaUuid()));
+                    cn.put("weight_percentage", dec(row.getWeightPercentage()));
+                    cn.put("display_order", row.getDisplayOrder());
+                    note(referencedRubrics, row.getRubricUuid());
+                }
                 inode.put("active", item.getActive());
             }
         }
@@ -2168,6 +2200,13 @@ public class CourseDraftServiceImpl implements CourseDraftService {
         to.setDisplayOrder(from.getDisplayOrder());
         to.setActive(from.getActive() == null ? Boolean.TRUE : from.getActive());
         to.setDueAt(from.getDueAt());
+    }
+
+    private void copyLineItemCriteria(UUID sourceLineItemUuid, UUID targetLineItemUuid) {
+        for (CourseAssessmentLineItemCriterion row :
+                lineItemCriterionRepository.findByLineItemUuidOrderByDisplayOrderAscIdAsc(sourceLineItemUuid)) {
+            lineItemCriterionRepository.save(row.copyTo(targetLineItemUuid));
+        }
     }
 
     private void copyRequirementFields(CourseRequirement from, CourseRequirement to) {

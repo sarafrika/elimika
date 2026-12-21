@@ -3,6 +3,7 @@ package apps.sarafrika.elimika.course.dto;
 import apps.sarafrika.elimika.course.util.enums.CourseAssessmentLineItemType;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
@@ -105,7 +106,14 @@ public record CourseAssessmentLineItemDTO(
         @Schema(description = "**[OPTIONAL]** Rubrics replacing the component's for this item, in marking order. "
                 + "Empty or absent means the item uses the component's rubrics.")
         @JsonProperty("rubric_uuids")
-        List<UUID> rubricUuids
+        List<UUID> rubricUuids,
+        @Schema(description = "**[OPTIONAL]** The criteria this task is marked on, picked from its rubrics, each with its "
+                + "share of the task's mark (adding up to 100). Absent on write keeps the current selection; an empty "
+                + "list clears it, so the task is marked on every criterion of its rubrics, equally.")
+        @Valid
+        @Size(max = 50, message = "A task can select at most 50 criteria")
+        @JsonProperty("criteria")
+        List<CourseAssessmentLineItemCriterionDTO> criteria
 ) {
 
     /** The rubric list the caller asked for: {@code rubric_uuids}, else {@code rubric_uuid} as one rubric, else empty. */

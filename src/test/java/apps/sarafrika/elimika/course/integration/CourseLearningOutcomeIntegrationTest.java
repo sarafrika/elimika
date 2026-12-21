@@ -238,7 +238,7 @@ class CourseLearningOutcomeIntegrationTest {
                 .isEqualTo(2);
         assertThat(objectives(live)).isEqualTo("<ul><li>Play scales</li></ul>");
         assertThat(jdbc.queryForObject("SELECT snapshot ->> 'schema_version' FROM course_version_snapshots "
-                + "WHERE course_uuid = ?", String.class, live)).isEqualTo("7");
+                + "WHERE course_uuid = ?", String.class, live)).isEqualTo("8");
         assertThat(jdbc.queryForObject("SELECT snapshot -> 'learning_outcomes' -> 0 -> 'competencies' -> 0 ->> 'name' "
                 + "FROM course_version_snapshots WHERE course_uuid = ?", String.class, live)).isEqualTo(TECHNIQUE);
         assertThat(jdbc.queryForObject("SELECT snapshot -> 'learning_outcomes' -> 0 -> 'competencies' -> 0 -> 'rubric_uuids' ->> 0 "

@@ -1,5 +1,6 @@
 package apps.sarafrika.elimika.course.factory;
 
+import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemCriterionDTO;
 import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemDTO;
 import apps.sarafrika.elimika.course.model.CourseAssessmentLineItem;
 import lombok.AccessLevel;
@@ -11,10 +12,14 @@ import java.util.List;
 public class CourseAssessmentLineItemFactory {
 
     public static CourseAssessmentLineItemDTO toDTO(CourseAssessmentLineItem entity) {
+        return toDTO(entity, List.of());
+    }
+
+    public static CourseAssessmentLineItemDTO toDTO(CourseAssessmentLineItem entity,
+                                                    List<CourseAssessmentLineItemCriterionDTO> criteria) {
         if (entity == null) {
             return null;
         }
-
         return new CourseAssessmentLineItemDTO(
                 entity.getUuid(),
                 entity.getCourseAssessmentUuid(),
@@ -35,7 +40,8 @@ public class CourseAssessmentLineItemFactory {
                 entity.getLastModifiedDate(),
                 entity.getLastModifiedBy(),
                 entity.getLessonUuid(),
-                List.copyOf(entity.getRubricUuids())
+                List.copyOf(entity.getRubricUuids()),
+                criteria == null ? List.of() : List.copyOf(criteria)
         );
     }
 
