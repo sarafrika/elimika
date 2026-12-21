@@ -14,6 +14,9 @@ public interface CourseAssessmentLineItemRubricEvaluationRepository extends JpaR
 
     Optional<CourseAssessmentLineItemRubricEvaluation> findByUuid(UUID uuid);
 
+
+    boolean existsByRubricUuid(UUID rubricUuid);
+
     Optional<CourseAssessmentLineItemRubricEvaluation> findByLineItemUuidAndEnrollmentUuidAndRubricUuid(
             UUID lineItemUuid, UUID enrollmentUuid, UUID rubricUuid);
 

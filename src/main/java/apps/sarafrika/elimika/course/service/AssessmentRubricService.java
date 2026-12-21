@@ -19,6 +19,12 @@ public interface AssessmentRubricService {
 
     void deleteAssessmentRubric(UUID uuid);
 
+    /**
+     * The next version of a rubric: a new rubric row in the same family with the criteria, levels and cells
+     * copied. The current row then points at it and drops out of listings. Only the latest version can be continued.
+     */
+    AssessmentRubricDTO createNewVersion(UUID uuid);
+
     Page<AssessmentRubricDTO> search(Map<String, String> searchParams, Pageable pageable);
 
     /**

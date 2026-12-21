@@ -3,6 +3,7 @@ package apps.sarafrika.elimika.course.service.impl;
 import apps.sarafrika.elimika.course.dto.CourseLearningOutcomeDTO;
 import apps.sarafrika.elimika.course.dto.CourseLearningOutcomesRequest;
 import apps.sarafrika.elimika.course.internal.EffectiveRubrics;
+import apps.sarafrika.elimika.course.internal.RubricVersions;
 import apps.sarafrika.elimika.course.model.AssessmentRubric;
 import apps.sarafrika.elimika.course.model.Course;
 import apps.sarafrika.elimika.course.model.CourseLearningOutcome;
@@ -57,6 +58,7 @@ public class CourseLearningOutcomeServiceImpl implements CourseLearningOutcomeSe
     private final CourseDraftService courseDraftService;
     private final CoursePendingEditService coursePendingEditService;
     private final AssessmentRubricRepository assessmentRubricRepository;
+    private final RubricVersions rubricVersions;
 
     @Override
     @Transactional(readOnly = true)
@@ -206,6 +208,21 @@ public class CourseLearningOutcomeServiceImpl implements CourseLearningOutcomeSe
                 row.setDisplayOrder(displayOrder);
                 changed = true;
             }
+            if (row.getAttainmentThresholdPercentage() == null
+                    || row.getAttainmentThresholdPercentage().compareTo(item.threshold()) != 0
+                    || !Objects.equals(row.getMinimumQualifyingTasks(), item.minimumTasks())
+                    || row.getEvidenceAggregation() != item.aggregation()
+                    || !Objects.equals(row.getRequiredForCompletion(), item.required())
+                    || !Objects.equals(row.getFinalEvidenceRequired(), item.finalRequired())
+                    || !Objects.equals(row.getWalletEligible(), item.wallet())) {
+                row.setAttainmentThresholdPercentage(item.threshold());
+                row.setMinimumQualifyingTasks(item.minimumTasks());
+                row.setEvidenceAggregation(item.aggregation());
+                row.setRequiredForCompletion(item.required());
+                row.setFinalEvidenceRequired(item.finalRequired());
+                row.setWalletEligible(item.wallet());
+                changed = true;
+            }
             desired.add(row);
         }
         existing.stream().filter(row -> !kept.contains(row.getUuid())).forEach(stale::add);
@@ -241,31 +258,43 @@ public class CourseLearningOutcomeServiceImpl implements CourseLearningOutcomeSe
         }
         Map<UUID, List<CourseLearningOutcomeCompetency>> competencies = competenciesOf(rows);
         List<CourseLearningOutcomeCompetency> all = competencies.values().stream().flatMap(List::stream).toList();
-        Map<UUID, String> rubricTitles = assessmentRubricRepository.findByUuidIn(all.stream()
-                        .flatMap(row -> row.getRubricUuids().stream()).distinct().toList())
-                .stream()
-                .collect(Collectors.toMap(AssessmentRubric::getUuid, rubric -> Objects.toString(rubric.getTitle(), "")));
+        List<AssessmentRubric> allRubrics = assessmentRubricRepository.findByUuidIn(all.stream()
+                .flatMap(row -> row.getRubricUuids().stream()).distinct().toList());
+        // Each linked rubric with its version standing, so the editor can offer an upgrade to a newer version.
+        Map<UUID, CourseLearningOutcomeDTO.Rubric> rubrics = new HashMap<>();
+        for (AssessmentRubric rubric : allRubrics) {
+            AssessmentRubric latest = rubricVersions.latestOf(rubric);
+            rubrics.put(rubric.getUuid(), new CourseLearningOutcomeDTO.Rubric(rubric.getUuid(),
+                    Objects.toString(rubric.getTitle(), ""), RubricVersions.versionOf(rubric),
+                    latest.getUuid().equals(rubric.getUuid()) ? null : latest.getUuid()));
+        }
         return rows.stream()
                 .map(row -> new CourseLearningOutcomeDTO(
                         row.getUuid(),
                         row.getCourseUuid(),
                         row.getDescription(),
                         competencies.getOrDefault(row.getUuid(), List.of()).stream()
-                                .map(competency -> toDto(competency, rubricTitles))
+                                .map(competency -> toDto(competency, rubrics))
                                 .toList(),
                         row.getDisplayOrder() == null ? 0 : row.getDisplayOrder()))
                 .toList();
     }
 
     private static CourseLearningOutcomeDTO.Competency toDto(CourseLearningOutcomeCompetency row,
-                                                            Map<UUID, String> rubricTitles) {
+                                                            Map<UUID, CourseLearningOutcomeDTO.Rubric> rubrics) {
         return new CourseLearningOutcomeDTO.Competency(
                 row.getUuid(),
                 row.getName(),
                 List.copyOf(row.getRubricUuids()),
                 row.getRubricUuids().stream()
-                        .map(uuid -> new CourseLearningOutcomeDTO.Rubric(uuid, rubricTitles.get(uuid)))
+                        .map(uuid -> rubrics.getOrDefault(uuid, new CourseLearningOutcomeDTO.Rubric(uuid, null, null, null)))
                         .toList(),
+                row.getAttainmentThresholdPercentage(),
+                row.getMinimumQualifyingTasks(),
+                row.getEvidenceAggregation(),
+                row.getRequiredForCompletion(),
+                row.getFinalEvidenceRequired(),
+                row.getWalletEligible(),
                 row.getDisplayOrder() == null ? 0 : row.getDisplayOrder());
     }
 }

@@ -2,6 +2,7 @@ package apps.sarafrika.elimika.course.service.impl;
 
 import apps.sarafrika.elimika.shared.exceptions.ResourceNotFoundException;
 import apps.sarafrika.elimika.course.dto.*;
+import apps.sarafrika.elimika.course.internal.RubricVersions;
 import apps.sarafrika.elimika.course.model.RubricScoring;
 import apps.sarafrika.elimika.course.repository.RubricScoringRepository;
 import apps.sarafrika.elimika.course.service.*;
@@ -37,6 +38,7 @@ public class RubricMatrixServiceImpl implements RubricMatrixService {
     private final RubricScoringLevelService rubricScoringLevelService;
     private final RubricScoringService rubricScoringService;
     private final RubricScoringRepository rubricScoringRepository;
+    private final RubricVersions rubricVersions;
 
     @Override
     @Transactional(readOnly = true)
@@ -76,6 +78,7 @@ public class RubricMatrixServiceImpl implements RubricMatrixService {
 
     @Override
     public RubricMatrixDTO updateMatrixCell(UUID rubricUuid, RubricMatrixCellDTO cellUpdate) {
+        rubricVersions.requireEditable(rubricUuid);
         // The cell is addressed by criterion and level, not by rubric, so both must belong to the
         // rubric in the path - otherwise a caller authorised on one rubric could write another's cells.
         if (!rubricUuid.equals(rubricCriteriaService.getRubricCriteriaByUuid(cellUpdate.criteriaUuid()).rubricUuid())
@@ -113,6 +116,7 @@ public class RubricMatrixServiceImpl implements RubricMatrixService {
 
     @Override
     public void autoGenerateMatrixCells(UUID rubricUuid) {
+        rubricVersions.requireEditable(rubricUuid);
         // Get rubric details to ensure it exists
         AssessmentRubricDTO rubric = assessmentRubricService.getAssessmentRubricByUuid(rubricUuid);
         
@@ -192,7 +196,8 @@ public class RubricMatrixServiceImpl implements RubricMatrixService {
                 rubric.status(), rubric.active(), rubric.totalWeight(), rubric.weightUnit(),
                 rubric.usesCustomLevels(),
                 maxScore, minPassingScore, rubric.createdDate(), rubric.createdBy(),
-                rubric.updatedDate(), rubric.updatedBy()
+                rubric.updatedDate(), rubric.updatedBy(),
+                rubric.familyUuid(), rubric.versionNumber(), rubric.supersededByUuid(), rubric.latestVersionUuid(), rubric.locked()
         );
 
         assessmentRubricService.updateAssessmentRubric(rubricUuid, updatedRubric);

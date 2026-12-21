@@ -1,5 +1,6 @@
 package apps.sarafrika.elimika.course.service.impl;
 
+import apps.sarafrika.elimika.course.internal.RubricVersions;
 import apps.sarafrika.elimika.shared.exceptions.ResourceNotFoundException;
 import apps.sarafrika.elimika.shared.utils.GenericSpecificationBuilder;
 import apps.sarafrika.elimika.course.dto.AssessmentRubricDTO;
@@ -36,6 +37,7 @@ public class AssessmentRubricServiceImpl implements AssessmentRubricService {
     private final GenericSpecificationBuilder<AssessmentRubric> specificationBuilder;
     private final DomainSecurityService domainSecurityService;
     private final CatalogueSearchRouter catalogueSearchRouter;
+    private final RubricVersions rubricVersions;
 
     /** How rubric list params map onto the {@code rubrics} index. */
     private static final CatalogueSearchRouter.Route RUBRIC_SEARCH_ROUTE = new CatalogueSearchRouter.Route(
@@ -69,15 +71,22 @@ public class AssessmentRubricServiceImpl implements AssessmentRubricService {
             assessmentRubric.setUsesCustomLevels(true);
         }
 
+        if (assessmentRubric.getVersionNumber() == null) {
+            assessmentRubric.setVersionNumber(1);
+        }
         AssessmentRubric savedAssessmentRubric = assessmentRubricRepository.save(assessmentRubric);
-        return AssessmentRubricFactory.toDTO(savedAssessmentRubric);
+        if (savedAssessmentRubric.getFamilyUuid() == null) {
+            savedAssessmentRubric.setFamilyUuid(savedAssessmentRubric.getUuid());
+            savedAssessmentRubric = assessmentRubricRepository.save(savedAssessmentRubric);
+        }
+        return toDto(savedAssessmentRubric);
     }
 
     @Override
     @Transactional(readOnly = true)
     public AssessmentRubricDTO getAssessmentRubricByUuid(UUID uuid) {
         return assessmentRubricRepository.findByUuid(uuid)
-                .map(AssessmentRubricFactory::toDTO)
+                .map(this::toDto)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         String.format(ASSESSMENT_RUBRIC_NOT_FOUND_TEMPLATE, uuid)));
     }
@@ -86,7 +95,7 @@ public class AssessmentRubricServiceImpl implements AssessmentRubricService {
     @Transactional(readOnly = true)
     public Page<AssessmentRubricDTO> getAllAssessmentRubrics(Pageable pageable) {
         specificationBuilder.validateSortProperties(AssessmentRubric.class, pageable);
-        return assessmentRubricRepository.findAll(pageable).map(AssessmentRubricFactory::toDTO);
+        return assessmentRubricRepository.findAll(pageable).map(this::toDto);
     }
 
     @Override
@@ -95,10 +104,14 @@ public class AssessmentRubricServiceImpl implements AssessmentRubricService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         String.format(ASSESSMENT_RUBRIC_NOT_FOUND_TEMPLATE, uuid)));
 
+        if (changesScoringSetup(existingAssessmentRubric, assessmentRubricDTO)) {
+            // Title, description, type and visibility may change at any time; the scoring setup is part of the version.
+            rubricVersions.requireEditable(uuid);
+        }
         updateAssessmentRubricFields(existingAssessmentRubric, assessmentRubricDTO);
 
         AssessmentRubric updatedAssessmentRubric = assessmentRubricRepository.save(existingAssessmentRubric);
-        return AssessmentRubricFactory.toDTO(updatedAssessmentRubric);
+        return toDto(updatedAssessmentRubric);
     }
 
     @Override
@@ -110,7 +123,46 @@ public class AssessmentRubricServiceImpl implements AssessmentRubricService {
         if (assessmentRubricRepository.isUsedByCourseAssessments(uuid)) {
             throw new IllegalStateException("This rubric is attached to a course assessment or learning outcome; detach it before deleting");
         }
+        rubricVersions.requireEditable(uuid);
         assessmentRubricRepository.deleteByUuid(uuid);
+    }
+
+    @Override
+    public AssessmentRubricDTO createNewVersion(UUID uuid) {
+        return toDto(rubricVersions.newVersion(uuid));
+    }
+
+    /** The DTO with its version standing: the family's latest when this is not it, and whether it is frozen. */
+    private AssessmentRubricDTO toDto(AssessmentRubric rubric) {
+        AssessmentRubric latest = rubricVersions.latestOf(rubric);
+        return AssessmentRubricFactory.toDTO(rubric).withVersionInfo(
+                latest.getUuid().equals(rubric.getUuid()) ? null : latest.getUuid(),
+                rubricVersions.isLocked(rubric.getUuid()));
+    }
+
+    private static boolean changesScoringSetup(AssessmentRubric existing, AssessmentRubricDTO dto) {
+        return (dto.totalWeight() != null && (existing.getTotalWeight() == null || dto.totalWeight().compareTo(existing.getTotalWeight()) != 0))
+                || (dto.weightUnit() != null && !dto.weightUnit().equals(existing.getWeightUnit()))
+                || (dto.usesCustomLevels() != null && !dto.usesCustomLevels().equals(existing.getUsesCustomLevels()))
+                || (dto.maxScore() != null && (existing.getMaxScore() == null || dto.maxScore().compareTo(existing.getMaxScore()) != 0))
+                || (dto.minPassingScore() != null && (existing.getMinPassingScore() == null || dto.minPassingScore().compareTo(existing.getMinPassingScore()) != 0));
+    }
+
+    /** Superseded versions stay out of listings unless asked for with {@code include_superseded=true}. */
+    private static Specification<AssessmentRubric> latestOnly(Map<String, String> searchParams) {
+        if (searchParams != null && "true".equalsIgnoreCase(searchParams.get("include_superseded"))) {
+            return null;
+        }
+        return (root, query, cb) -> cb.isNull(root.get("supersededByUuid"));
+    }
+
+    private static Map<String, String> withoutVersionFlag(Map<String, String> searchParams) {
+        if (searchParams == null || !searchParams.containsKey("include_superseded")) {
+            return searchParams;
+        }
+        Map<String, String> copy = new java.util.HashMap<>(searchParams);
+        copy.remove("include_superseded");
+        return copy;
     }
 
     @Override
@@ -118,8 +170,12 @@ public class AssessmentRubricServiceImpl implements AssessmentRubricService {
     public Page<AssessmentRubricDTO> search(Map<String, String> searchParams, Pageable pageable) {
         specificationBuilder.validateSortProperties(AssessmentRubric.class, pageable);
         Specification<AssessmentRubric> spec = specificationBuilder.buildSpecification(
-                AssessmentRubric.class, CatalogueSearchRouter.withoutQuery(searchParams));
-        return assessmentRubricRepository.findAll(spec, pageable).map(AssessmentRubricFactory::toDTO);
+                AssessmentRubric.class, CatalogueSearchRouter.withoutQuery(withoutVersionFlag(searchParams)));
+        Specification<AssessmentRubric> latest = latestOnly(searchParams);
+        if (latest != null) {
+            spec = spec == null ? latest : spec.and(latest);
+        }
+        return assessmentRubricRepository.findAll(spec, pageable).map(this::toDto);
     }
 
     @Override
@@ -132,7 +188,8 @@ public class AssessmentRubricServiceImpl implements AssessmentRubricService {
             return catalogueSearchRouter.search(RUBRIC_SEARCH_ROUTE, q,
                     searchParams, pageable,
                     () -> CatalogueSearchScopes.rubrics(platformAdmin, courseCreatorUuid),
-                    uuids -> hydrate(uuids, platformAdmin ? null : visibleTo(courseCreatorUuid)),
+                    uuids -> hydrate(uuids, platformAdmin ? latestOnly(searchParams)
+                            : latestOnly(searchParams) == null ? visibleTo(courseCreatorUuid) : visibleTo(courseCreatorUuid).and(latestOnly(searchParams))),
                     AssessmentRubricDTO::uuid);
         }
         if (platformAdmin) {
@@ -140,10 +197,14 @@ public class AssessmentRubricServiceImpl implements AssessmentRubricService {
         }
         specificationBuilder.validateSortProperties(AssessmentRubric.class, pageable);
         Specification<AssessmentRubric> spec = specificationBuilder.buildSpecification(
-                AssessmentRubric.class, CatalogueSearchRouter.withoutQuery(searchParams));
+                AssessmentRubric.class, CatalogueSearchRouter.withoutQuery(withoutVersionFlag(searchParams)));
         Specification<AssessmentRubric> visible = visibleToCaller();
         spec = spec == null ? visible : spec.and(visible);
-        return assessmentRubricRepository.findAll(spec, pageable).map(AssessmentRubricFactory::toDTO);
+        Specification<AssessmentRubric> latest = latestOnly(searchParams);
+        if (latest != null) {
+            spec = spec.and(latest);
+        }
+        return assessmentRubricRepository.findAll(spec, pageable).map(this::toDto);
     }
 
     /**
@@ -171,7 +232,7 @@ public class AssessmentRubricServiceImpl implements AssessmentRubricService {
     private List<AssessmentRubricDTO> hydrate(List<UUID> uuids, Specification<AssessmentRubric> visible) {
         Specification<AssessmentRubric> byUuid = (root, query, cb) -> root.get("uuid").in(uuids);
         return assessmentRubricRepository.findAll(visible == null ? byUuid : byUuid.and(visible)).stream()
-                .map(AssessmentRubricFactory::toDTO)
+                .map(this::toDto)
                 .toList();
     }
 
@@ -217,7 +278,7 @@ public class AssessmentRubricServiceImpl implements AssessmentRubricService {
     @Override
     public Page<AssessmentRubricDTO> getPublicRubrics(Pageable pageable) {
         return assessmentRubricRepository.findByIsPublicTrueAndIsActiveTrueOrderByCreatedDateDesc(pageable)
-                .map(AssessmentRubricFactory::toDTO);
+                .map(this::toDto);
     }
 
     /**
@@ -236,7 +297,7 @@ public class AssessmentRubricServiceImpl implements AssessmentRubricService {
         }
         if (type != null) {
             return assessmentRubricRepository.findPublicActiveByRubricType(type.toLowerCase(Locale.ROOT), pageable)
-                    .map(AssessmentRubricFactory::toDTO);
+                    .map(this::toDto);
         }
         return getPublicRubrics(pageable);
     }
@@ -248,7 +309,7 @@ public class AssessmentRubricServiceImpl implements AssessmentRubricService {
                 && (domainSecurityService.isPlatformAdmin()
                         || domainSecurityService.isCourseCreatorWithUuid(courseCreatorUuid));
         return assessmentRubricRepository.findCourseCreatorShareableRubrics(courseCreatorUuid, mayIncludePrivate, pageable)
-                .map(AssessmentRubricFactory::toDTO);
+                .map(this::toDto);
     }
 
     @Override
@@ -260,7 +321,7 @@ public class AssessmentRubricServiceImpl implements AssessmentRubricService {
     @Override
     public Page<AssessmentRubricDTO> getPopularRubrics(Pageable pageable) {
         return assessmentRubricRepository.findPopularPublicRubrics(pageable)
-                .map(AssessmentRubricFactory::toDTO);
+                .map(this::toDto);
     }
 
     @Override
@@ -268,7 +329,7 @@ public class AssessmentRubricServiceImpl implements AssessmentRubricService {
         Page<AssessmentRubric> rubrics = domainSecurityService.isPlatformAdmin()
                 ? assessmentRubricRepository.findByStatusAndIsActiveTrueOrderByCreatedDateDesc(status, pageable)
                 : assessmentRubricRepository.findByStatusAndIsPublicTrueAndIsActiveTrueOrderByCreatedDateDesc(status, pageable);
-        return rubrics.map(AssessmentRubricFactory::toDTO);
+        return rubrics.map(this::toDto);
     }
 
     @Override

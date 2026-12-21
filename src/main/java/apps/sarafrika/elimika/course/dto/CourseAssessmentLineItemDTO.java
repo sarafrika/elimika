@@ -113,7 +113,15 @@ public record CourseAssessmentLineItemDTO(
         @Valid
         @Size(max = 50, message = "A task can select at most 50 criteria")
         @JsonProperty("criteria")
-        List<CourseAssessmentLineItemCriterionDTO> criteria
+        List<CourseAssessmentLineItemCriterionDTO> criteria,
+
+        @Schema(description = "**[OPTIONAL]** The competency evidence this task produces: per row a competency and its "
+                + "source, one of the task's rubric criteria or the task's own mark, with an evidence weight. "
+                + "Omit to leave the mapping as it is; send [] to clear it.")
+        @Valid
+        @Size(max = 100, message = "A task can map at most 100 pieces of evidence")
+        @JsonProperty("evidence")
+        List<CourseAssessmentLineItemEvidenceDTO> evidence
 ) {
 
     /** The rubric list the caller asked for: {@code rubric_uuids}, else {@code rubric_uuid} as one rubric, else empty. */

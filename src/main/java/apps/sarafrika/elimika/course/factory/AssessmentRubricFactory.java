@@ -30,7 +30,12 @@ public class AssessmentRubricFactory {
                 assessmentRubric.getCreatedDate(),
                 assessmentRubric.getCreatedBy(),
                 assessmentRubric.getLastModifiedDate(),
-                assessmentRubric.getLastModifiedBy()
+                assessmentRubric.getLastModifiedBy(),
+                assessmentRubric.getFamilyUuid() == null ? assessmentRubric.getUuid() : assessmentRubric.getFamilyUuid(),
+                assessmentRubric.getVersionNumber() == null ? 1 : assessmentRubric.getVersionNumber(),
+                assessmentRubric.getSupersededByUuid(),
+                null,
+                null
         );
     }
 

@@ -14,6 +14,9 @@ import apps.sarafrika.elimika.course.model.CourseAssessmentLineItemCriterion;
 import apps.sarafrika.elimika.course.model.CourseCategoryMapping;
 import apps.sarafrika.elimika.course.model.CourseLearningOutcome;
 import apps.sarafrika.elimika.course.model.CourseLearningOutcomeCompetency;
+import apps.sarafrika.elimika.course.util.enums.CompetencyEvidenceAggregation;
+import apps.sarafrika.elimika.course.repository.CourseAssessmentLineItemEvidenceRepository;
+import apps.sarafrika.elimika.course.model.CourseAssessmentLineItemEvidence;
 import apps.sarafrika.elimika.course.model.CoursePrerequisite;
 import apps.sarafrika.elimika.course.model.CourseRequirement;
 import apps.sarafrika.elimika.course.model.CourseSkill;
@@ -122,6 +125,7 @@ public class CourseDraftServiceImpl implements CourseDraftService {
     private final CoursePrerequisiteRepository prerequisiteRepository;
     private final CourseLearningOutcomeRepository learningOutcomeRepository;
     private final CourseLearningOutcomeCompetencyRepository learningOutcomeCompetencyRepository;
+    private final CourseAssessmentLineItemEvidenceRepository lineItemEvidenceRepository;
     private final SkillLookupService skillLookupService;
     private final CourseSkillRepository courseSkillRepository;
     private final AssessmentRubricRepository assessmentRubricRepository;
@@ -157,11 +161,15 @@ public class CourseDraftServiceImpl implements CourseDraftService {
      * row names each competency after its skill.
      * 8 — line items carry their task-specific {@code criteria} (rubric, criterion, weight). Older rows
      * restore with no selection, i.e. every criterion equally weighted.
+     * 9 — competencies carry their attainment rules (threshold, minimum qualifying tasks, aggregation,
+     * required/final/wallet flags) and line items their competency {@code evidence} rows, each naming
+     * its competency by outcome position and name so a restore can re-point it. Older rows restore
+     * with default rules and no evidence.
      * <p>
      * Rows written before this field existed have no {@code schema_version} key at all; read
      * an absent key as 1.
      */
-    static final int SNAPSHOT_SCHEMA_VERSION = 8;
+    static final int SNAPSHOT_SCHEMA_VERSION = 9;
 
     // ---------------------------------------------------------------- open / find
 
@@ -187,11 +195,11 @@ public class CourseDraftServiceImpl implements CourseDraftService {
 
         cloneCategories(live.getUuid(), draft.getUuid());
         ContentIdMap clonedContent = cloneLessonTree(live.getUuid(), draft.getUuid(), CloneMode.DRAFT);
-        cloneAssessments(live.getUuid(), draft.getUuid(), clonedContent, CloneMode.DRAFT);
+        Map<UUID, UUID> clonedItems = cloneAssessments(live.getUuid(), draft.getUuid(), clonedContent, CloneMode.DRAFT);
         cloneRequirements(live.getUuid(), draft.getUuid(), CloneMode.DRAFT);
         cloneTrainingRequirements(live.getUuid(), draft.getUuid(), CloneMode.DRAFT);
         clonePrerequisites(live.getUuid(), draft.getUuid());
-        cloneLearningOutcomes(live.getUuid(), draft.getUuid());
+        copyLineItemEvidence(clonedItems, cloneLearningOutcomes(live.getUuid(), draft.getUuid()));
 
         log.info("Opened draft {} for live course {}", draft.getUuid(), liveCourseUuid);
         return draft;
@@ -229,11 +237,11 @@ public class CourseDraftServiceImpl implements CourseDraftService {
 
         cloneCategories(source.getUuid(), copy.getUuid());
         ContentIdMap clonedContent = cloneLessonTree(source.getUuid(), copy.getUuid(), CloneMode.COPY);
-        cloneAssessments(source.getUuid(), copy.getUuid(), clonedContent, CloneMode.COPY);
+        Map<UUID, UUID> copiedItems = cloneAssessments(source.getUuid(), copy.getUuid(), clonedContent, CloneMode.COPY);
         cloneRequirements(source.getUuid(), copy.getUuid(), CloneMode.COPY);
         cloneTrainingRequirements(source.getUuid(), copy.getUuid(), CloneMode.COPY);
         clonePrerequisites(source.getUuid(), copy.getUuid());
-        cloneLearningOutcomes(source.getUuid(), copy.getUuid());
+        copyLineItemEvidence(copiedItems, cloneLearningOutcomes(source.getUuid(), copy.getUuid()));
         cloneSkills(source.getUuid(), copy.getUuid());
 
         log.info("Duplicated course {} as new draft course {}", sourceCourseUuid, copy.getUuid());
@@ -254,11 +262,11 @@ public class CourseDraftServiceImpl implements CourseDraftService {
 
         promoteCategories(draft.getUuid(), live.getUuid());
         ContentIdMap promotedContent = promoteLessons(draft.getUuid(), live.getUuid());
-        promoteAssessments(draft.getUuid(), live.getUuid(), promotedContent);
+        Map<UUID, UUID> promotedItems = promoteAssessments(draft.getUuid(), live.getUuid(), promotedContent);
         promoteRequirements(draft.getUuid(), live.getUuid());
         promoteTrainingRequirements(draft.getUuid(), live.getUuid());
         promotePrerequisites(draft.getUuid(), live.getUuid());
-        promoteLearningOutcomes(draft.getUuid(), live.getUuid());
+        copyLineItemEvidence(promotedItems, promoteLearningOutcomes(draft.getUuid(), live.getUuid()));
 
         // Snapshot the resulting live tree before the draft goes away, so the version
         // history records what actually went live rather than what was proposed.
@@ -421,7 +429,9 @@ public class CourseDraftServiceImpl implements CourseDraftService {
         }
     }
 
-    private void cloneAssessments(UUID liveCourseUuid, UUID draftCourseUuid, ContentIdMap clonedContent, CloneMode mode) {
+    /** Clones the components and their line items; returns source line item → clone. */
+    private Map<UUID, UUID> cloneAssessments(UUID liveCourseUuid, UUID draftCourseUuid, ContentIdMap clonedContent, CloneMode mode) {
+        Map<UUID, UUID> items = new LinkedHashMap<>();
         for (CourseAssessment liveAssessment :
                 assessmentRepository.findByCourseUuidOrderByCreatedDateAsc(liveCourseUuid)) {
             CourseAssessment draftAssessment = new CourseAssessment();
@@ -446,8 +456,10 @@ public class CourseDraftServiceImpl implements CourseDraftService {
                 }
                 draftItem = lineItemRepository.save(draftItem);
                 copyLineItemCriteria(liveItem.getUuid(), draftItem.getUuid());
+                items.put(liveItem.getUuid(), draftItem.getUuid());
             }
         }
+        return items;
     }
 
     private void cloneRequirements(UUID liveCourseUuid, UUID draftCourseUuid, CloneMode mode) {
@@ -481,18 +493,42 @@ public class CourseDraftServiceImpl implements CourseDraftService {
         }
     }
 
-    private void cloneLearningOutcomes(UUID sourceCourseUuid, UUID targetCourseUuid) {
+    /** Clones the outcomes and their competencies; returns source competency → clone. */
+    private Map<UUID, UUID> cloneLearningOutcomes(UUID sourceCourseUuid, UUID targetCourseUuid) {
+        Map<UUID, UUID> competencies = new LinkedHashMap<>();
         for (CourseLearningOutcome outcome :
                 learningOutcomeRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(sourceCourseUuid)) {
             CourseLearningOutcome copy = learningOutcomeRepository.save(outcome.copyTo(targetCourseUuid));
-            cloneOutcomeCompetencies(outcome.getUuid(), copy.getUuid());
+            competencies.putAll(cloneOutcomeCompetencies(outcome.getUuid(), copy.getUuid()));
         }
+        return competencies;
     }
 
-    private void cloneOutcomeCompetencies(UUID sourceOutcomeUuid, UUID targetOutcomeUuid) {
+    private Map<UUID, UUID> cloneOutcomeCompetencies(UUID sourceOutcomeUuid, UUID targetOutcomeUuid) {
+        Map<UUID, UUID> competencies = new LinkedHashMap<>();
         for (CourseLearningOutcomeCompetency competency :
                 learningOutcomeCompetencyRepository.findByOutcomeUuidOrderByDisplayOrderAscIdAsc(sourceOutcomeUuid)) {
-            learningOutcomeCompetencyRepository.save(competency.copyTo(targetOutcomeUuid));
+            CourseLearningOutcomeCompetency copy = learningOutcomeCompetencyRepository.save(competency.copyTo(targetOutcomeUuid));
+            competencies.put(competency.getUuid(), copy.getUuid());
+        }
+        return competencies;
+    }
+
+    /**
+     * Copies each source task's competency evidence onto its counterpart, re-pointed at the counterpart
+     * competencies. Runs after the outcomes are copied, since the evidence refers to them.
+     */
+    private void copyLineItemEvidence(Map<UUID, UUID> lineItems, Map<UUID, UUID> competencies) {
+        for (Map.Entry<UUID, UUID> entry : lineItems.entrySet()) {
+            lineItemEvidenceRepository.deleteByLineItemUuid(entry.getValue());
+            lineItemEvidenceRepository.flush();
+            for (CourseAssessmentLineItemEvidence row :
+                    lineItemEvidenceRepository.findByLineItemUuidOrderByDisplayOrderAscIdAsc(entry.getKey())) {
+                UUID competencyUuid = competencies.get(row.getCompetencyUuid());
+                if (competencyUuid != null) {
+                    lineItemEvidenceRepository.save(row.copyTo(entry.getValue(), competencyUuid));
+                }
+            }
         }
     }
 
@@ -753,7 +789,9 @@ public class CourseDraftServiceImpl implements CourseDraftService {
      * Reconciles assessments and their line items in place. Like lessons, removed rows are
      * deactivated rather than deleted because assessment and line-item scores reference them.
      */
-    private void promoteAssessments(UUID draftCourseUuid, UUID liveCourseUuid, ContentIdMap promotedContent) {
+    /** Promotes the components and their line items; returns draft line item → live. */
+    private Map<UUID, UUID> promoteAssessments(UUID draftCourseUuid, UUID liveCourseUuid, ContentIdMap promotedContent) {
+        Map<UUID, UUID> items = new LinkedHashMap<>();
         List<CourseAssessment> draftAssessments =
                 assessmentRepository.findByCourseUuidOrderByCreatedDateAsc(draftCourseUuid);
         Map<UUID, CourseAssessment> liveAssessments =
@@ -774,7 +812,7 @@ public class CourseDraftServiceImpl implements CourseDraftService {
             target = assessmentRepository.save(target);
             retained.add(target.getUuid());
 
-            promoteLineItems(draft.getUuid(), target.getUuid(), promotedContent);
+            items.putAll(promoteLineItems(draft.getUuid(), target.getUuid(), promotedContent));
         }
 
         liveAssessments.values().stream()
@@ -783,9 +821,11 @@ public class CourseDraftServiceImpl implements CourseDraftService {
                     a.setActive(false);
                     assessmentRepository.save(a);
                 });
+        return items;
     }
 
-    private void promoteLineItems(UUID draftAssessmentUuid, UUID liveAssessmentUuid, ContentIdMap promotedContent) {
+    private Map<UUID, UUID> promoteLineItems(UUID draftAssessmentUuid, UUID liveAssessmentUuid, ContentIdMap promotedContent) {
+        Map<UUID, UUID> items = new LinkedHashMap<>();
         List<CourseAssessmentLineItem> draftItems =
                 lineItemRepository.findByCourseAssessmentUuidOrderByDisplayOrderAscCreatedDateAsc(draftAssessmentUuid);
         Map<UUID, CourseAssessmentLineItem> liveItems =
@@ -809,6 +849,7 @@ public class CourseDraftServiceImpl implements CourseDraftService {
             lineItemCriterionRepository.flush();
             copyLineItemCriteria(draft.getUuid(), target.getUuid());
             retained.add(target.getUuid());
+            items.put(draft.getUuid(), target.getUuid());
         }
 
         liveItems.values().stream()
@@ -817,6 +858,7 @@ public class CourseDraftServiceImpl implements CourseDraftService {
                     i.setActive(false);
                     lineItemRepository.save(i);
                 });
+        return items;
     }
 
     /**
@@ -928,7 +970,9 @@ public class CourseDraftServiceImpl implements CourseDraftService {
      * Outcomes carry no learner data and nothing points at them, so the live list is simply replaced by
      * the draft's, row for row in display order, reusing live rows to keep their uuids where it can.
      */
-    private void promoteLearningOutcomes(UUID draftCourseUuid, UUID liveCourseUuid) {
+    /** Promotes the outcomes; returns draft competency → live competency. */
+    private Map<UUID, UUID> promoteLearningOutcomes(UUID draftCourseUuid, UUID liveCourseUuid) {
+        Map<UUID, UUID> competencies = new LinkedHashMap<>();
         List<CourseLearningOutcome> desired =
                 learningOutcomeRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(draftCourseUuid);
         List<CourseLearningOutcome> current =
@@ -939,15 +983,16 @@ public class CourseDraftServiceImpl implements CourseDraftService {
             target.setDescription(source.getDescription());
             target.setDisplayOrder(source.getDisplayOrder());
             target = learningOutcomeRepository.save(target);
-            // Competencies carry no learner data and nothing points at them: replace the live rows outright.
+            // Competencies carry no learner data: replace the live rows outright, then re-point the evidence (cascade-deleted) below.
             learningOutcomeCompetencyRepository.deleteAll(
                     learningOutcomeCompetencyRepository.findByOutcomeUuidOrderByDisplayOrderAscIdAsc(target.getUuid()));
             learningOutcomeCompetencyRepository.flush();
-            cloneOutcomeCompetencies(source.getUuid(), target.getUuid());
+            competencies.putAll(cloneOutcomeCompetencies(source.getUuid(), target.getUuid()));
         }
         if (current.size() > desired.size()) {
             learningOutcomeRepository.deleteAll(current.subList(desired.size(), current.size()));
         }
+        return competencies;
     }
 
     // ---------------------------------------------------------------- restore
@@ -985,14 +1030,15 @@ public class CourseDraftServiceImpl implements CourseDraftService {
 
         restoreCategories(draft.getUuid(), tree.path("category_uuids"));
         restoreLessons(draft.getUuid(), liveCourseUuid, tree.path("lessons"));
+        // Outcomes before assessments: a task's competency evidence refers to the restored competencies.
+        if (tree.has("learning_outcomes")) {
+            restoreLearningOutcomes(draft.getUuid(), tree.path("learning_outcomes"));
+        }
         restoreAssessments(draft.getUuid(), liveCourseUuid, tree.path("assessments"));
         restoreRequirements(draft.getUuid(), tree.path("requirements"));
         restoreTrainingRequirements(draft.getUuid(), tree.path("training_requirements"));
         if (tree.has("prerequisites")) {
             restorePrerequisites(draft.getUuid(), liveCourseUuid, tree.path("prerequisites"));
-        }
-        if (tree.has("learning_outcomes")) {
-            restoreLearningOutcomes(draft.getUuid(), tree.path("learning_outcomes"));
         }
 
         log.info("Restored course {} version {} into draft {}", liveCourseUuid, versionNumber, draft.getUuid());
@@ -1211,6 +1257,7 @@ public class CourseDraftServiceImpl implements CourseDraftService {
     /** Restores older snapshots too: a missing item type falls back to the linked quiz or assignment, then manual. */
     private void restoreAssessments(UUID draftCourseUuid, UUID liveCourseUuid, JsonNode assessments) {
         ContentIdMap restoredContent = restoredContentIds(draftCourseUuid);
+        Map<String, UUID> competencyKeys = competencyKeys(draftCourseUuid);
         for (JsonNode node : assessments) {
             CourseAssessment assessment = new CourseAssessment();
             assessment.setCourseUuid(draftCourseUuid);
@@ -1267,6 +1314,21 @@ public class CourseDraftServiceImpl implements CourseDraftService {
                     }
                     lineItemCriterionRepository.save(new CourseAssessmentLineItemCriterion(
                             item.getUuid(), rubricUuid, criteriaUuid, decimal(cn, "weight_percentage"), ++order));
+                }
+                // Evidence names its competency by outcome position and name; one that no longer exists is dropped.
+                int evidenceOrder = 0;
+                for (JsonNode en : itemNode.path("evidence")) {
+                    UUID competencyUuid = competencyKeys.get(competencyKey(integer(en, "outcome_display_order"), text(en, "competency_name")));
+                    UUID rubricUuid = uuid(en, "rubric_uuid");
+                    UUID criteriaUuid = uuid(en, "criteria_uuid");
+                    if (competencyUuid == null || (criteriaUuid != null && (rubricUuid == null
+                            || rubricCriteriaRepository.findByUuidAndRubricUuid(criteriaUuid, rubricUuid).isEmpty()))) {
+                        continue;
+                    }
+                    BigDecimal weight = decimal(en, "evidence_weight");
+                    lineItemEvidenceRepository.save(new CourseAssessmentLineItemEvidence(item.getUuid(), competencyUuid,
+                            criteriaUuid == null ? null : rubricUuid, criteriaUuid, weight == null ? BigDecimal.ONE : weight,
+                            Boolean.TRUE.equals(bool(en, "counts_as_final")), ++evidenceOrder));
                 }
             }
         }
@@ -1338,6 +1400,22 @@ public class CourseDraftServiceImpl implements CourseDraftService {
         }
     }
 
+    /** The course's competencies keyed by outcome position and name, the identity a snapshot records for evidence. */
+    private Map<String, UUID> competencyKeys(UUID courseUuid) {
+        Map<String, UUID> keys = new HashMap<>();
+        for (CourseLearningOutcome outcome : learningOutcomeRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(courseUuid)) {
+            for (CourseLearningOutcomeCompetency competency :
+                    learningOutcomeCompetencyRepository.findByOutcomeUuidOrderByDisplayOrderAscIdAsc(outcome.getUuid())) {
+                keys.put(competencyKey(outcome.getDisplayOrder(), competency.getName()), competency.getUuid());
+            }
+        }
+        return keys;
+    }
+
+    private static String competencyKey(Integer outcomeDisplayOrder, String name) {
+        return outcomeDisplayOrder + "|" + (name == null ? "" : name.trim().toLowerCase(java.util.Locale.ROOT));
+    }
+
     /**
      * Replaces the draft's cloned outcomes with the snapshot's. A rubric deleted since is dropped from
      * its competency rather than failing the restore; a v6 competency takes its skill's name.
@@ -1379,6 +1457,15 @@ public class CourseDraftServiceImpl implements CourseDraftService {
                 CourseLearningOutcomeCompetency competency =
                         new CourseLearningOutcomeCompetency(outcome.getUuid(), name.trim(), rubrics, ++competencyOrder);
                 competency.setSkillUuid(skillUuid != null && skillNames.containsKey(skillUuid) ? skillUuid : null);
+                // v9 rules; an older row keeps the entity defaults.
+                if (competencyNode.has("attainment_threshold_percentage")) {
+                    competency.setAttainmentThresholdPercentage(decimal(competencyNode, "attainment_threshold_percentage"));
+                    competency.setMinimumQualifyingTasks(integer(competencyNode, "minimum_qualifying_tasks"));
+                    competency.setEvidenceAggregation(CompetencyEvidenceAggregation.fromValue(text(competencyNode, "evidence_aggregation")));
+                    competency.setRequiredForCompletion(bool(competencyNode, "required_for_completion"));
+                    competency.setFinalEvidenceRequired(bool(competencyNode, "final_evidence_required"));
+                    competency.setWalletEligible(bool(competencyNode, "wallet_eligible"));
+                }
                 learningOutcomeCompetencyRepository.save(competency);
             }
         }
@@ -1578,6 +1665,27 @@ public class CourseDraftServiceImpl implements CourseDraftService {
                     cn.put("display_order", row.getDisplayOrder());
                     note(referencedRubrics, row.getRubricUuid());
                 }
+                ArrayNode itemEvidence = inode.putArray("evidence");
+                for (CourseAssessmentLineItemEvidence row :
+                        lineItemEvidenceRepository.findByLineItemUuidOrderByDisplayOrderAscIdAsc(item.getUuid())) {
+                    ObjectNode en = itemEvidence.addObject();
+                    en.put("competency_uuid", str(row.getCompetencyUuid()));
+                    CourseLearningOutcomeCompetency competency = learningOutcomeCompetencyRepository
+                            .findByUuidIn(List.of(row.getCompetencyUuid())).stream().findFirst().orElse(null);
+                    en.put("competency_name", competency == null ? null : competency.getName());
+                    en.put("outcome_display_order", competency == null ? null : learningOutcomeRepository
+                            .findByCourseUuidOrderByDisplayOrderAscIdAsc(courseUuid).stream()
+                            .filter(outcome -> outcome.getUuid().equals(competency.getOutcomeUuid()))
+                            .map(CourseLearningOutcome::getDisplayOrder).findFirst().orElse(null));
+                    en.put("rubric_uuid", str(row.getRubricUuid()));
+                    en.put("criteria_uuid", str(row.getCriteriaUuid()));
+                    en.put("evidence_weight", dec(row.getEvidenceWeight()));
+                    en.put("counts_as_final", row.getCountsAsFinal());
+                    en.put("display_order", row.getDisplayOrder());
+                    if (row.getRubricUuid() != null) {
+                        note(referencedRubrics, row.getRubricUuid());
+                    }
+                }
                 inode.put("active", item.getActive());
             }
         }
@@ -1619,6 +1727,12 @@ public class CourseDraftServiceImpl implements CourseDraftService {
                 cn.put("uuid", str(competency.getUuid()));
                 cn.put("name", competency.getName());
                 cn.put("skill_uuid", str(competency.getSkillUuid()));
+                cn.put("attainment_threshold_percentage", dec(competency.getAttainmentThresholdPercentage()));
+                cn.put("minimum_qualifying_tasks", competency.getMinimumQualifyingTasks());
+                cn.put("evidence_aggregation", competency.getEvidenceAggregation() == null ? null : competency.getEvidenceAggregation().name());
+                cn.put("required_for_completion", competency.getRequiredForCompletion());
+                cn.put("final_evidence_required", competency.getFinalEvidenceRequired());
+                cn.put("wallet_eligible", competency.getWalletEligible());
                 ArrayNode competencyRubrics = cn.putArray("rubric_uuids");
                 competency.getRubricUuids().forEach(rubricUuid -> {
                     competencyRubrics.add(rubricUuid.toString());
@@ -1666,6 +1780,9 @@ public class CourseDraftServiceImpl implements CourseDraftService {
         node.put("uses_custom_levels", rubric.getUsesCustomLevels());
         node.put("max_score", dec(rubric.getMaxScore()));
         node.put("min_passing_score", dec(rubric.getMinPassingScore()));
+        node.put("family_uuid", str(rubric.getFamilyUuid()));
+        node.put("version_number", rubric.getVersionNumber());
+        node.put("superseded_by_uuid", str(rubric.getSupersededByUuid()));
 
         ArrayNode criteria = node.putArray("criteria");
         for (RubricCriteria c : rubricCriteriaRepository.findByRubricUuidOrderByDisplayOrderAsc(rubricUuid)) {

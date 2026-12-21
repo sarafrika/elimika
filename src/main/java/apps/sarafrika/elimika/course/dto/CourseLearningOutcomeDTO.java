@@ -1,8 +1,10 @@
 package apps.sarafrika.elimika.course.dto;
 
+import apps.sarafrika.elimika.course.util.enums.CompetencyEvidenceAggregation;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
@@ -50,6 +52,30 @@ public record CourseLearningOutcomeDTO(
                     accessMode = Schema.AccessMode.READ_ONLY)
             @JsonProperty("rubrics") List<Rubric> rubrics,
 
+            @Schema(description = "Evidence score, in percent, at or above which the competency is attained.", example = "70")
+
+            @JsonProperty("attainment_threshold_percentage") BigDecimal attainmentThresholdPercentage,
+
+            @Schema(description = "Distinct tasks that must have graded evidence before the competency is decided.", example = "1")
+
+            @JsonProperty("minimum_qualifying_tasks") Integer minimumQualifyingTasks,
+
+            @Schema(description = "How evidence from several tasks becomes one score: weighted, mean or latest.")
+
+            @JsonProperty("evidence_aggregation") CompetencyEvidenceAggregation evidenceAggregation,
+
+            @Schema(description = "A learner must attain the competency to pass the course.")
+
+            @JsonProperty("required_for_completion") Boolean requiredForCompletion,
+
+            @Schema(description = "At least one graded piece of evidence must come from a final assessment.")
+
+            @JsonProperty("final_evidence_required") Boolean finalEvidenceRequired,
+
+            @Schema(description = "An attained competency may go to the learner's skills wallet.")
+
+            @JsonProperty("wallet_eligible") Boolean walletEligible,
+
             @Schema(description = "**[READ-ONLY]** Position under the outcome, from 1.", accessMode = Schema.AccessMode.READ_ONLY)
             @JsonProperty("display_order") int displayOrder
     ) {
@@ -58,7 +84,12 @@ public record CourseLearningOutcomeDTO(
     @Schema(name = "CourseLearningOutcomeRubric")
     public record Rubric(
             @JsonProperty("uuid") UUID uuid,
-            @JsonProperty("title") String title
+            @JsonProperty("title") String title,
+            @Schema(description = "**[READ-ONLY]** The linked version's number.", accessMode = Schema.AccessMode.READ_ONLY)
+            @JsonProperty("version_number") Integer versionNumber,
+            @Schema(description = "**[READ-ONLY]** A newer version of the rubric when one exists; upgrade the course with "
+                    + "POST /courses/{uuid}/rubrics/{rubricUuid}/upgrade.", accessMode = Schema.AccessMode.READ_ONLY)
+            @JsonProperty("latest_version_uuid") UUID latestVersionUuid
     ) {
     }
 }

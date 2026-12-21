@@ -31,6 +31,16 @@ import apps.sarafrika.elimika.course.internal.EffectiveRubrics;
 import apps.sarafrika.elimika.course.internal.OutcomeLinkedRubrics;
 import apps.sarafrika.elimika.course.model.CourseAssessment;
 import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemCriterionDTO;
+import java.util.stream.Stream;
+import apps.sarafrika.elimika.course.repository.CourseLearningOutcomeRepository;
+import apps.sarafrika.elimika.course.repository.CourseLearningOutcomeCompetencyRepository;
+import apps.sarafrika.elimika.course.repository.CourseAssessmentLineItemEvidenceRepository;
+import apps.sarafrika.elimika.course.model.CourseLearningOutcomeCompetency;
+import apps.sarafrika.elimika.course.model.CourseLearningOutcome;
+import apps.sarafrika.elimika.course.model.CourseAssessmentLineItemEvidence;
+import apps.sarafrika.elimika.course.internal.CompetencyAttainmentService;
+import apps.sarafrika.elimika.course.dto.CourseCompetencyAttainmentDTO;
+import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemEvidenceDTO;
 import apps.sarafrika.elimika.course.model.CourseAssessmentLineItem;
 import apps.sarafrika.elimika.course.model.CourseAssessmentLineItemCriterion;
 import apps.sarafrika.elimika.course.model.CourseAssessmentLineItemRubricEvaluation;
@@ -109,6 +119,10 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
     private final CourseAssessmentRepository courseAssessmentRepository;
     private final CourseAssessmentLineItemRepository lineItemRepository;
     private final CourseAssessmentLineItemCriterionRepository lineItemCriterionRepository;
+    private final CourseAssessmentLineItemEvidenceRepository lineItemEvidenceRepository;
+    private final CourseLearningOutcomeRepository learningOutcomeRepository;
+    private final CourseLearningOutcomeCompetencyRepository learningOutcomeCompetencyRepository;
+    private final CompetencyAttainmentService competencyAttainmentService;
     private final CourseAssessmentLineItemScoreRepository lineItemScoreRepository;
     private final CourseAssessmentScoreRepository courseAssessmentScoreRepository;
     private final CourseEnrollmentRepository courseEnrollmentRepository;
@@ -143,6 +157,9 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         CourseAssessmentLineItem savedLineItem = lineItemRepository.save(lineItem);
         if (lineItemDTO.criteria() != null) {
             replaceLineItemCriteria(assessment, savedLineItem, lineItemDTO.criteria());
+        }
+        if (lineItemDTO.evidence() != null) {
+            replaceLineItemEvidence(courseUuid, assessment, savedLineItem, lineItemDTO.evidence());
         }
         recalculateAssessmentForCourseEnrollments(courseUuid, assessment.getUuid());
         return lineItemDto(savedLineItem);
@@ -187,6 +204,11 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         } else {
             // The rubric list may have changed under an existing selection; drop rows whose rubric is gone.
             pruneLineItemCriteria(assessment, updatedLineItem);
+        }
+        if (lineItemDTO.evidence() != null) {
+            replaceLineItemEvidence(courseUuid, assessment, updatedLineItem, lineItemDTO.evidence());
+        } else {
+            pruneLineItemEvidence(assessment, updatedLineItem);
         }
         recalculateAssessmentForCourseEnrollments(courseUuid, assessment.getUuid());
         return lineItemDto(updatedLineItem);
@@ -2014,6 +2036,79 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         lineItemCriterionRepository.saveAll(rows);
     }
 
+    /**
+     * Replaces the task's competency evidence. A row names a competency of this course and its source:
+     * one of the task's rubric criteria (within its selection, when it has one) or the task's own mark.
+     */
+    private void replaceLineItemEvidence(UUID courseUuid, CourseAssessment assessment, CourseAssessmentLineItem lineItem,
+                                         List<CourseAssessmentLineItemEvidenceDTO> requested) {
+        Set<UUID> competencies = courseCompetencyUuids(courseUuid);
+        Set<UUID> rubrics = new HashSet<>(EffectiveRubrics.of(assessment, lineItem));
+        Set<UUID> selected = lineItemCriterionRepository.findByLineItemUuidOrderByDisplayOrderAscIdAsc(lineItem.getUuid()).stream()
+                .map(CourseAssessmentLineItemCriterion::getCriteriaUuid).collect(Collectors.toSet());
+        Set<String> seen = new HashSet<>();
+        List<CourseAssessmentLineItemEvidence> rows = new ArrayList<>();
+        for (int index = 0; index < requested.size(); index++) {
+            CourseAssessmentLineItemEvidenceDTO dto = requested.get(index);
+            if (!competencies.contains(dto.competencyUuid())) {
+                throw new IllegalArgumentException("Competency " + dto.competencyUuid()
+                        + " is not one of this course's outcome competencies");
+            }
+            UUID rubricUuid = null;
+            if (dto.criteriaUuid() != null) {
+                RubricCriteria criterion = rubricCriteriaRepository.findByUuid(dto.criteriaUuid())
+                        .filter(found -> rubrics.contains(found.getRubricUuid()))
+                        .orElseThrow(() -> new IllegalArgumentException("Criterion " + dto.criteriaUuid()
+                                + " is not one of this task's rubric criteria"));
+                if (!selected.isEmpty() && !selected.contains(criterion.getUuid())) {
+                    throw new IllegalArgumentException("Criterion " + criterion.getComponentName()
+                            + " is not one of the criteria this task is marked on");
+                }
+                rubricUuid = criterion.getRubricUuid();
+            }
+            if (!seen.add(dto.competencyUuid() + "|" + dto.criteriaUuid())) {
+                throw new IllegalArgumentException("A task can map each criterion, or its own mark, once per competency");
+            }
+            rows.add(new CourseAssessmentLineItemEvidence(lineItem.getUuid(), dto.competencyUuid(), rubricUuid, dto.criteriaUuid(),
+                    dto.weight().setScale(2, RoundingMode.HALF_UP), dto.isFinal(), index + 1));
+        }
+        lineItemEvidenceRepository.deleteByLineItemUuid(lineItem.getUuid());
+        lineItemEvidenceRepository.flush();
+        lineItemEvidenceRepository.saveAll(rows);
+    }
+
+    /** Drops evidence whose criterion the task no longer marks on. */
+    private void pruneLineItemEvidence(CourseAssessment assessment, CourseAssessmentLineItem lineItem) {
+        Set<UUID> rubrics = new HashSet<>(EffectiveRubrics.of(assessment, lineItem));
+        Set<UUID> selected = lineItemCriterionRepository.findByLineItemUuidOrderByDisplayOrderAscIdAsc(lineItem.getUuid()).stream()
+                .map(CourseAssessmentLineItemCriterion::getCriteriaUuid).collect(Collectors.toSet());
+        List<CourseAssessmentLineItemEvidence> stale = lineItemEvidenceRepository
+                .findByLineItemUuidOrderByDisplayOrderAscIdAsc(lineItem.getUuid()).stream()
+                .filter(row -> row.getCriteriaUuid() != null
+                        && (!rubrics.contains(row.getRubricUuid()) || (!selected.isEmpty() && !selected.contains(row.getCriteriaUuid()))))
+                .toList();
+        if (!stale.isEmpty()) {
+            lineItemEvidenceRepository.deleteAll(stale);
+        }
+    }
+
+    private Set<UUID> courseCompetencyUuids(UUID courseUuid) {
+        List<UUID> outcomes = learningOutcomeRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(courseUuid).stream()
+                .map(CourseLearningOutcome::getUuid).toList();
+        if (outcomes.isEmpty()) {
+            return Set.of();
+        }
+        return learningOutcomeCompetencyRepository.findByOutcomeUuidInOrderByDisplayOrderAscIdAsc(outcomes).stream()
+                .map(CourseLearningOutcomeCompetency::getUuid).collect(Collectors.toSet());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<CourseCompetencyAttainmentDTO> getEnrollmentCompetencyAttainment(UUID courseUuid, UUID enrollmentUuid) {
+        getEnrollmentOrThrow(courseUuid, enrollmentUuid);
+        return competencyAttainmentService.attainment(courseUuid, enrollmentUuid);
+    }
+
     /** Drops selected criteria whose rubric the task no longer marks against. */
     private void pruneLineItemCriteria(CourseAssessment assessment, CourseAssessmentLineItem lineItem) {
         Set<UUID> rubrics = new HashSet<>(EffectiveRubrics.of(assessment, lineItem));
@@ -2040,20 +2135,33 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         Map<UUID, String> rubricTitles = rows.isEmpty() ? Map.of() : assessmentRubricRepository
                 .findByUuidIn(rows.stream().map(CourseAssessmentLineItemCriterion::getRubricUuid).distinct().toList()).stream()
                 .collect(Collectors.toMap(AssessmentRubric::getUuid, rubric -> Objects.toString(rubric.getTitle(), "")));
-        Map<UUID, String> criteriaNames = rows.isEmpty() ? Map.of() : rubricCriteriaRepository
-                .findAllById(List.of()).stream().collect(Collectors.toMap(RubricCriteria::getUuid, RubricCriteria::getComponentName));
-        Map<UUID, String> names = new HashMap<>(criteriaNames);
-        for (UUID criteriaUuid : rows.stream().map(CourseAssessmentLineItemCriterion::getCriteriaUuid).distinct().toList()) {
-            rubricCriteriaRepository.findByUuid(criteriaUuid).ifPresent(c -> names.put(c.getUuid(), c.getComponentName()));
-        }
+        List<CourseAssessmentLineItemEvidence> evidence = lineItemEvidenceRepository.findByLineItemUuidInOrderByDisplayOrderAscIdAsc(
+                lineItems.stream().map(CourseAssessmentLineItem::getUuid).toList());
+        Map<UUID, String> names = new HashMap<>();
+        Stream.concat(rows.stream().map(CourseAssessmentLineItemCriterion::getCriteriaUuid),
+                        evidence.stream().map(CourseAssessmentLineItemEvidence::getCriteriaUuid))
+                .filter(Objects::nonNull).distinct()
+                .forEach(criteriaUuid -> rubricCriteriaRepository.findByUuid(criteriaUuid)
+                        .ifPresent(c -> names.put(c.getUuid(), c.getComponentName())));
+        Map<UUID, String> competencyNames = evidence.isEmpty() ? Map.of() : learningOutcomeCompetencyRepository
+                .findByUuidIn(evidence.stream().map(CourseAssessmentLineItemEvidence::getCompetencyUuid).distinct().toList()).stream()
+                .collect(Collectors.toMap(CourseLearningOutcomeCompetency::getUuid, CourseLearningOutcomeCompetency::getName));
         Map<UUID, List<CourseAssessmentLineItemCriterionDTO>> byItem = new HashMap<>();
         for (CourseAssessmentLineItemCriterion row : rows) {
             byItem.computeIfAbsent(row.getLineItemUuid(), key -> new ArrayList<>()).add(new CourseAssessmentLineItemCriterionDTO(
                     row.getRubricUuid(), rubricTitles.get(row.getRubricUuid()), row.getCriteriaUuid(), names.get(row.getCriteriaUuid()),
                     row.getWeightPercentage(), row.getDisplayOrder()));
         }
+        Map<UUID, List<CourseAssessmentLineItemEvidenceDTO>> evidenceByItem = new HashMap<>();
+        for (CourseAssessmentLineItemEvidence row : evidence) {
+            evidenceByItem.computeIfAbsent(row.getLineItemUuid(), key -> new ArrayList<>()).add(new CourseAssessmentLineItemEvidenceDTO(
+                    row.getCompetencyUuid(), competencyNames.get(row.getCompetencyUuid()), row.getRubricUuid(), row.getCriteriaUuid(),
+                    row.getCriteriaUuid() == null ? null : names.get(row.getCriteriaUuid()), row.getEvidenceWeight(),
+                    row.getCountsAsFinal(), row.getDisplayOrder()));
+        }
         return lineItems.stream()
-                .map(item -> CourseAssessmentLineItemFactory.toDTO(item, byItem.getOrDefault(item.getUuid(), List.of())))
+                .map(item -> CourseAssessmentLineItemFactory.toDTO(item, byItem.getOrDefault(item.getUuid(), List.of()),
+                        evidenceByItem.getOrDefault(item.getUuid(), List.of())))
                 .toList();
     }
 

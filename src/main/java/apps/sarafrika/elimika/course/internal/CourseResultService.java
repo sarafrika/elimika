@@ -39,6 +39,7 @@ public class CourseResultService {
     private final CourseAssessmentLineItemScoreRepository lineItemScoreRepository;
     private final CourseAssessmentLineItemRubricEvaluationRepository rubricEvaluationRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final CompetencyAttainmentService competencyAttainmentService;
 
     public CourseResultStatus decide(CourseEnrollment enrollment, List<CourseAssessment> activeAssessments) {
         CourseResultStatus previous = enrollment.getResultStatus();
@@ -91,11 +92,14 @@ public class CourseResultService {
             return CourseResultStatus.IN_PROGRESS;
         }
         BigDecimal passMark = passMarkOf(enrollment.getCourseUuid());
-        if (passMark == null) {
-            return CourseResultStatus.PASSED;
-        }
         BigDecimal finalGrade = enrollment.getFinalGrade();
-        return finalGrade != null && finalGrade.compareTo(passMark) >= 0 ? CourseResultStatus.PASSED : CourseResultStatus.FAILED;
+        if (passMark != null && (finalGrade == null || finalGrade.compareTo(passMark) < 0)) {
+            return CourseResultStatus.FAILED;
+        }
+        // The academic grade passes; a competency the course requires that the evidence judged not attained still fails it.
+        // One the evidence cannot judge yet (too few tasks mapped or graded) is a configuration gap, not a learner failure.
+        return competencyAttainmentService.unattainedRequired(enrollment.getCourseUuid(), enrollment.getUuid()).isEmpty()
+                ? CourseResultStatus.PASSED : CourseResultStatus.FAILED;
     }
 
     /** Graded required items out of all required items; course progress is this share. */
