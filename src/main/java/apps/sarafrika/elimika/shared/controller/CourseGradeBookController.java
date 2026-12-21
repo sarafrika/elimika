@@ -7,6 +7,7 @@ import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemDTO;
 import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemRubricEvaluationDTO;
 import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemRubricEvaluationSetDTO;
 import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemScoreDTO;
+import apps.sarafrika.elimika.course.dto.CourseCompetencyAttainmentDTO;
 import apps.sarafrika.elimika.course.dto.CourseGradeBookDTO;
 import apps.sarafrika.elimika.course.dto.CourseProgressReportDTO;
 import apps.sarafrika.elimika.course.service.CourseGradeBookService;
@@ -327,5 +328,18 @@ public class CourseGradeBookController {
     ) {
         CourseGradeBookDTO gradeBook = courseGradeBookService.getEnrollmentGradeBook(courseUuid, enrollmentUuid);
         return ResponseEntity.ok(apps.sarafrika.elimika.shared.dto.ApiResponse.success(gradeBook, "Course gradebook retrieved successfully"));
+    }
+
+    @Operation(summary = "Get enrollment competency attainment",
+            description = "Where the learner stands on each competency of the course: the rules, the evidence its tasks "
+                    + "have produced so far and the decision (attained, not attained, insufficient evidence).")
+    @GetMapping("/{courseUuid}/gradebook/enrollments/{enrollmentUuid}/competencies")
+    @PreAuthorize(READ_ENROLLMENT_ACCESS + " or @guardianLinkSecurityService.canViewEnrollmentAcademics(#enrollmentUuid)")
+    public ResponseEntity<apps.sarafrika.elimika.shared.dto.ApiResponse<List<CourseCompetencyAttainmentDTO>>> getEnrollmentCompetencyAttainment(
+            @PathVariable UUID courseUuid,
+            @PathVariable UUID enrollmentUuid
+    ) {
+        List<CourseCompetencyAttainmentDTO> attainment = courseGradeBookService.getEnrollmentCompetencyAttainment(courseUuid, enrollmentUuid);
+        return ResponseEntity.ok(apps.sarafrika.elimika.shared.dto.ApiResponse.success(attainment, "Competency attainment retrieved successfully"));
     }
 }

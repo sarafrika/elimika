@@ -137,6 +137,7 @@ public class CourseEvaluationPlanServiceImpl implements CourseEvaluationPlanServ
                 null,
                 lesson.getUuid(),
                 rubricUuids,
+                null,
                 null
         );
     }

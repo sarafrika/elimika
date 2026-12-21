@@ -7,6 +7,7 @@ import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemDTO;
 import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemRubricEvaluationDTO;
 import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemRubricEvaluationSetDTO;
 import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemScoreDTO;
+import apps.sarafrika.elimika.course.dto.CourseCompetencyAttainmentDTO;
 import apps.sarafrika.elimika.course.dto.CourseGradeBookDTO;
 import apps.sarafrika.elimika.course.util.enums.AttemptStatus;
 import apps.sarafrika.elimika.course.util.enums.CourseAttendanceStatus;
@@ -74,6 +75,9 @@ public interface CourseGradeBookService {
     );
 
     CourseGradeBookDTO getEnrollmentGradeBook(UUID courseUuid, UUID enrollmentUuid);
+
+    /** Where the learner stands on each competency of the course, outcome by outcome, with the evidence behind it. */
+    List<CourseCompetencyAttainmentDTO> getEnrollmentCompetencyAttainment(UUID courseUuid, UUID enrollmentUuid);
 
     /** The course's grade bands, highest minimum first. */
     List<CourseGradeBandDTO> getGradeBands(UUID courseUuid);

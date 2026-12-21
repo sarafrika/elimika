@@ -125,6 +125,14 @@ class CourseGradeBookServiceImplTest {
     @Mock
     private ClassDefinitionLookupService classDefinitionLookupService;
     @Mock
+    private apps.sarafrika.elimika.course.repository.CourseAssessmentLineItemEvidenceRepository lineItemEvidenceRepository;
+    @Mock
+    private apps.sarafrika.elimika.course.repository.CourseLearningOutcomeRepository learningOutcomeRepository;
+    @Mock
+    private apps.sarafrika.elimika.course.repository.CourseLearningOutcomeCompetencyRepository learningOutcomeCompetencyRepository;
+    @Mock
+    private apps.sarafrika.elimika.course.internal.CompetencyAttainmentService competencyAttainmentService;
+    @Mock
     private CourseResultService courseResultService;
     @Mock
     private GradeRevisionRecorder gradeRevisionRecorder;
@@ -143,6 +151,10 @@ class CourseGradeBookServiceImplTest {
                 courseAssessmentRepository,
                 lineItemRepository,
                 lineItemCriterionRepository,
+                lineItemEvidenceRepository,
+                learningOutcomeRepository,
+                learningOutcomeCompetencyRepository,
+                competencyAttainmentService,
                 lineItemScoreRepository,
                 courseAssessmentScoreRepository,
                 courseEnrollmentRepository,
@@ -384,6 +396,7 @@ class CourseGradeBookServiceImplTest {
                 null,
                 null,
                 null,
+                null,
                 null
         );
 
@@ -435,6 +448,7 @@ class CourseGradeBookServiceImplTest {
                 null,
                 null,
                 true,
+                null,
                 null,
                 null,
                 null,
