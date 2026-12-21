@@ -1,3 +1,10 @@
+# [2.207.0](https://github.com/sarafrika/elimika/compare/v2.206.0...v2.207.0) (2026-12-21)
+
+
+### Features
+
+* **course:** let each lesson task select master-rubric criteria with weights and grade only on those ([#287](https://github.com/sarafrika/elimika/issues/287)) ([83edf1d](https://github.com/sarafrika/elimika/commit/83edf1d26ee983872405b106eea6f9101d3c2ebf))
+
 # [2.206.0](https://github.com/sarafrika/elimika/compare/v2.205.0...v2.206.0) (2026-12-18)
 
 
