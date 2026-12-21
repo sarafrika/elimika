@@ -10,6 +10,7 @@ import apps.sarafrika.elimika.course.model.Course;
 import apps.sarafrika.elimika.course.model.CourseAssessment;
 import apps.sarafrika.elimika.course.model.CourseAssessmentLineItem;
 import apps.sarafrika.elimika.course.model.CourseEnrollment;
+import apps.sarafrika.elimika.course.model.Lesson;
 import apps.sarafrika.elimika.course.model.RubricCriteria;
 import apps.sarafrika.elimika.course.model.RubricScoringLevel;
 import apps.sarafrika.elimika.course.repository.AssessmentRubricRepository;
@@ -18,6 +19,7 @@ import apps.sarafrika.elimika.course.repository.CourseAssessmentLineItemScoreRep
 import apps.sarafrika.elimika.course.repository.CourseAssessmentRepository;
 import apps.sarafrika.elimika.course.repository.CourseEnrollmentRepository;
 import apps.sarafrika.elimika.course.repository.CourseRepository;
+import apps.sarafrika.elimika.course.repository.LessonRepository;
 import apps.sarafrika.elimika.course.repository.RubricCriteriaRepository;
 import apps.sarafrika.elimika.course.repository.RubricScoringLevelRepository;
 import apps.sarafrika.elimika.course.service.impl.CourseGradeBookServiceImpl;
@@ -105,6 +107,7 @@ class TaskCriteriaGradingIntegrationTest {
     @Autowired private RubricCriteriaRepository criteriaRepository;
     @Autowired private RubricScoringLevelRepository scoringLevelRepository;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private LessonRepository lessonRepository;
 
     private UUID courseCreatorUuid;
     private UUID studentUuid;
@@ -203,6 +206,42 @@ class TaskCriteriaGradingIntegrationTest {
         select(s, List.of());
         gradeBookService.upsertLineItemRubricEvaluation(s.course().getUuid(), s.assessment().getUuid(), s.item().getUuid(),
                 s.enrollment().getUuid(), evaluation(s.technique(), List.of(pick(s.technique(), 0, 5), pick(s.technique(), 1, 3), pick(s.technique(), 2, 1))));
+    }
+
+    @Test
+    @DisplayName("an update that takes a lesson cell another task holds is refused by the rule, not by the database")
+    void lessonCellRefusedOnUpdate() {
+        Setup s = setup();
+        Lesson lesson = new Lesson();
+        lesson.setCourseUuid(s.course().getUuid());
+        lesson.setLessonNumber(6);
+        lesson.setTitle("The eight-bar piece");
+        lesson.setStatus(ContentStatus.PUBLISHED);
+        lesson.setActive(true);
+        lesson = lessonRepository.saveAndFlush(lesson);
+
+        CourseAssessmentLineItem holder = new CourseAssessmentLineItem();
+        holder.setCourseAssessmentUuid(s.assessment().getUuid());
+        holder.setTitle("Sight-reading");
+        holder.setItemType(CourseAssessmentLineItemType.PERFORMANCE);
+        holder.setLessonUuid(lesson.getUuid());
+        holder.setMaxScore(new BigDecimal("23.00"));
+        holder.setDisplayOrder(2);
+        holder.setActive(true);
+        lineItemRepository.saveAndFlush(holder);
+
+        CourseAssessmentLineItem wanted = new CourseAssessmentLineItem();
+        wanted.setCourseAssessmentUuid(s.item().getCourseAssessmentUuid());
+        wanted.setTitle(s.item().getTitle());
+        wanted.setItemType(s.item().getItemType());
+        wanted.setMaxScore(s.item().getMaxScore());
+        wanted.setDisplayOrder(s.item().getDisplayOrder());
+        wanted.setActive(true);
+        wanted.setLessonUuid(lesson.getUuid());
+        assertThatThrownBy(() -> gradeBookService.updateLineItem(s.course().getUuid(), s.assessment().getUuid(), s.item().getUuid(),
+                CourseAssessmentLineItemFactory.toDTO(wanted, List.of())))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("cell for lesson 6");
+        assertThat(lineItemRepository.findByUuid(s.item().getUuid()).orElseThrow().getLessonUuid()).isNull();
     }
 
     // ----------------------------------------------------------------- helpers
