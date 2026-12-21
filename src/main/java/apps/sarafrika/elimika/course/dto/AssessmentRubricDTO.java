@@ -217,9 +217,37 @@ public record AssessmentRubricDTO(
                 requiredMode = Schema.RequiredMode.NOT_REQUIRED
         )
         @JsonProperty(value = "updated_by", access = JsonProperty.Access.READ_ONLY)
-        String updatedBy
+        String updatedBy,
+
+        @Schema(description = "**[READ-ONLY]** Shared by every version of the rubric.", accessMode = Schema.AccessMode.READ_ONLY)
+        @JsonProperty(value = "family_uuid", access = JsonProperty.Access.READ_ONLY)
+        UUID familyUuid,
+
+        @Schema(description = "**[READ-ONLY]** 1 for the first version, counting up within the family.", accessMode = Schema.AccessMode.READ_ONLY)
+        @JsonProperty(value = "version_number", access = JsonProperty.Access.READ_ONLY)
+        Integer versionNumber,
+
+        @Schema(description = "**[READ-ONLY]** The next version, once one was created; null on the latest.", accessMode = Schema.AccessMode.READ_ONLY)
+        @JsonProperty(value = "superseded_by_uuid", access = JsonProperty.Access.READ_ONLY)
+        UUID supersededByUuid,
+
+        @Schema(description = "**[READ-ONLY]** The family's latest version when this is not it; null otherwise.", accessMode = Schema.AccessMode.READ_ONLY)
+        @JsonProperty(value = "latest_version_uuid", access = JsonProperty.Access.READ_ONLY)
+        UUID latestVersionUuid,
+
+        @Schema(description = "**[READ-ONLY]** Whether the rubric's criteria, levels and cells are frozen because graded work "
+                + "or a published course refers to it. Changes then go into a new version.", accessMode = Schema.AccessMode.READ_ONLY)
+        @JsonProperty(value = "locked", access = JsonProperty.Access.READ_ONLY)
+        Boolean locked
 
 ) {
+
+    /** The same rubric with its version standing filled in. */
+    public AssessmentRubricDTO withVersionInfo(UUID latestVersionUuid, boolean locked) {
+        return new AssessmentRubricDTO(uuid, title, description, rubricType, courseCreatorUuid, isPublic, status, active,
+                totalWeight, weightUnit, usesCustomLevels, maxScore, minPassingScore, createdDate, createdBy, updatedDate,
+                updatedBy, familyUuid, versionNumber, supersededByUuid, latestVersionUuid, locked);
+    }
 
     /**
      * Returns a formatted category based on rubric type.

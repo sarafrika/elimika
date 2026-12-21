@@ -1780,6 +1780,9 @@ public class CourseDraftServiceImpl implements CourseDraftService {
         node.put("uses_custom_levels", rubric.getUsesCustomLevels());
         node.put("max_score", dec(rubric.getMaxScore()));
         node.put("min_passing_score", dec(rubric.getMinPassingScore()));
+        node.put("family_uuid", str(rubric.getFamilyUuid()));
+        node.put("version_number", rubric.getVersionNumber());
+        node.put("superseded_by_uuid", str(rubric.getSupersededByUuid()));
 
         ArrayNode criteria = node.putArray("criteria");
         for (RubricCriteria c : rubricCriteriaRepository.findByRubricUuidOrderByDisplayOrderAsc(rubricUuid)) {

@@ -3,6 +3,7 @@ package apps.sarafrika.elimika.course.service.impl;
 import apps.sarafrika.elimika.shared.exceptions.ResourceNotFoundException;
 import apps.sarafrika.elimika.shared.utils.GenericSpecificationBuilder;
 import apps.sarafrika.elimika.course.dto.RubricScoringDTO;
+import apps.sarafrika.elimika.course.internal.RubricVersions;
 import apps.sarafrika.elimika.course.factory.RubricScoringFactory;
 import apps.sarafrika.elimika.course.model.RubricCriteria;
 import apps.sarafrika.elimika.course.model.RubricScoring;
@@ -30,11 +31,13 @@ public class RubricScoringServiceImpl implements RubricScoringService {
     private final RubricCriteriaRepository rubricCriteriaRepository;
     private final RubricScoringLevelRepository rubricScoringLevelRepository;
     private final GenericSpecificationBuilder<RubricScoring> specificationBuilder;
+    private final RubricVersions rubricVersions;
 
     private static final String RUBRIC_SCORING_NOT_FOUND_TEMPLATE = "Rubric scoring with ID %s not found";
 
     @Override
     public RubricScoringDTO createRubricScoring(UUID criteriaUuid, RubricScoringDTO rubricScoringDTO) {
+        rubricCriteriaRepository.findByUuid(criteriaUuid).ifPresent(c -> rubricVersions.requireEditable(c.getRubricUuid()));
         RubricScoring rubricScoring = RubricScoringFactory.toEntity(rubricScoringDTO);
         rubricScoring.setCriteriaUuid(criteriaUuid);
         requireLevelInCriterionRubric(criteriaUuid, rubricScoring.getRubricScoringLevelUuid());
@@ -61,6 +64,7 @@ public class RubricScoringServiceImpl implements RubricScoringService {
 
     @Override
     public RubricScoringDTO updateRubricScoring(UUID criteriaUuid, UUID scoringUuid, RubricScoringDTO rubricScoringDTO) {
+        rubricCriteriaRepository.findByUuid(criteriaUuid).ifPresent(c -> rubricVersions.requireEditable(c.getRubricUuid()));
         RubricScoring existingRubricScoring = rubricScoringRepository.findByUuidAndCriteriaUuid(scoringUuid, criteriaUuid)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         String.format("Rubric scoring with ID %s not found in criteria %s", scoringUuid, criteriaUuid)));
@@ -73,6 +77,7 @@ public class RubricScoringServiceImpl implements RubricScoringService {
 
     @Override
     public void deleteRubricScoring(UUID criteriaUuid, UUID scoringUuid) {
+        rubricCriteriaRepository.findByUuid(criteriaUuid).ifPresent(c -> rubricVersions.requireEditable(c.getRubricUuid()));
         if (!rubricScoringRepository.existsByUuidAndCriteriaUuid(scoringUuid, criteriaUuid)) {
             throw new ResourceNotFoundException(
                     String.format("Rubric scoring with ID %s not found in criteria %s", scoringUuid, criteriaUuid));

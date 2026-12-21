@@ -122,6 +122,31 @@ public interface AssessmentRubricRepository extends JpaRepository<AssessmentRubr
 
     List<AssessmentRubric> findByUuidIn(Collection<UUID> uuids);
 
+    /** The latest version of a family: the one nothing supersedes. */
+    Optional<AssessmentRubric> findByFamilyUuidAndSupersededByUuidIsNull(UUID familyUuid);
+
+    List<AssessmentRubric> findByFamilyUuidOrderByVersionNumberAsc(UUID familyUuid);
+
+    /** Whether a published, live course marks against the rubric (through a competency, component or line item). */
+    @Query(value = """
+            SELECT EXISTS (
+                SELECT 1 FROM courses c
+                WHERE c.status = 'published'
+                  AND c.uuid IN (
+                    SELECT o.course_uuid FROM course_learning_outcome_competencies k
+                        JOIN course_learning_outcomes o ON o.uuid = k.outcome_uuid
+                        WHERE k.rubric_uuids @> ARRAY[CAST(:rubricUuid AS uuid)]
+                    UNION
+                    SELECT course_uuid FROM course_assessments WHERE rubric_uuids @> ARRAY[CAST(:rubricUuid AS uuid)]
+                    UNION
+                    SELECT ca.course_uuid FROM course_assessment_line_items li
+                        JOIN course_assessments ca ON ca.uuid = li.course_assessment_uuid
+                        WHERE li.rubric_uuids @> ARRAY[CAST(:rubricUuid AS uuid)]
+                  )
+            )
+            """, nativeQuery = true)
+    boolean isUsedByPublishedCourse(@Param("rubricUuid") UUID rubricUuid);
+
     /**
      * The courses that use a rubric: through a course-rubric association, a learning outcome, a course
      * assessment or one of its line items, or an assignment or quiz in one of the course's lessons.

@@ -105,6 +105,19 @@ public class AssessmentRubricController {
         return ResponseEntity.ok(ApiResponse.success(updatedRubric, "Assessment rubric updated successfully"));
     }
 
+    @Operation(operationId = "createRubricVersion", summary = "Create the next version of a rubric",
+            description = "A rubric that graded work or a published course refers to is frozen. This creates the next "
+                    + "version: a new rubric in the same family with the criteria, scoring levels and matrix cells copied, "
+                    + "ready to edit. The current version then points at it and leaves listings. Only the latest version "
+                    + "can be continued (409 otherwise). Courses move to the new version with "
+                    + "POST /api/v1/courses/{courseUuid}/rubrics/{rubricUuid}/upgrade.")
+    @PreAuthorize(WRITE_ACCESS_BY_UUID)
+    @PostMapping(value = "/{uuid}/versions", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<ApiResponse<AssessmentRubricDTO>> createRubricVersion(@PathVariable UUID uuid) {
+        AssessmentRubricDTO next = assessmentRubricService.createNewVersion(uuid);
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success(next, "New rubric version created"));
+    }
+
     @Operation(summary = "Delete an assessment rubric", description = "Deletes an assessment rubric and all its associated criteria and scoring levels.")
     @PreAuthorize(WRITE_ACCESS_BY_UUID)
     @DeleteMapping("/{uuid}")

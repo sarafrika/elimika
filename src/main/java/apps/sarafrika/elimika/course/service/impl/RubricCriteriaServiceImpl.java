@@ -3,6 +3,7 @@ package apps.sarafrika.elimika.course.service.impl;
 import apps.sarafrika.elimika.shared.exceptions.ResourceNotFoundException;
 import apps.sarafrika.elimika.shared.utils.GenericSpecificationBuilder;
 import apps.sarafrika.elimika.course.dto.RubricCriteriaDTO;
+import apps.sarafrika.elimika.course.internal.RubricVersions;
 import apps.sarafrika.elimika.course.dto.CriteriaCreationResponse;
 import apps.sarafrika.elimika.course.dto.RubricScoringLevelDTO;
 import apps.sarafrika.elimika.course.factory.RubricCriteriaFactory;
@@ -28,11 +29,13 @@ public class RubricCriteriaServiceImpl implements RubricCriteriaService {
     private final RubricCriteriaRepository rubricCriteriaRepository;
     private final GenericSpecificationBuilder<RubricCriteria> specificationBuilder;
     private final RubricScoringLevelService rubricScoringLevelService;
+    private final RubricVersions rubricVersions;
 
     private static final String RUBRIC_CRITERIA_NOT_FOUND_TEMPLATE = "Rubric criteria with ID %s not found";
 
     @Override
     public RubricCriteriaDTO createRubricCriteria(UUID rubricUuid, RubricCriteriaDTO rubricCriteriaDTO) {
+        rubricVersions.requireEditable(rubricUuid);
         RubricCriteria rubricCriteria = RubricCriteriaFactory.toEntity(rubricCriteriaDTO);
         rubricCriteria.setRubricUuid(rubricUuid);
 
@@ -58,6 +61,7 @@ public class RubricCriteriaServiceImpl implements RubricCriteriaService {
 
     @Override
     public RubricCriteriaDTO updateRubricCriteria(UUID rubricUuid, UUID criteriaUuid, RubricCriteriaDTO rubricCriteriaDTO) {
+        rubricVersions.requireEditable(rubricUuid);
         RubricCriteria existingRubricCriteria = rubricCriteriaRepository.findByUuidAndRubricUuid(criteriaUuid, rubricUuid)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         String.format("Rubric criteria with ID %s not found in rubric %s", criteriaUuid, rubricUuid)));
@@ -70,6 +74,7 @@ public class RubricCriteriaServiceImpl implements RubricCriteriaService {
 
     @Override
     public void deleteRubricCriteria(UUID rubricUuid, UUID criteriaUuid) {
+        rubricVersions.requireEditable(rubricUuid);
         if (!rubricCriteriaRepository.existsByUuidAndRubricUuid(criteriaUuid, rubricUuid)) {
             throw new ResourceNotFoundException(
                     String.format("Rubric criteria with ID %s not found in rubric %s", criteriaUuid, rubricUuid));
@@ -108,6 +113,7 @@ public class RubricCriteriaServiceImpl implements RubricCriteriaService {
 
     @Override
     public CriteriaCreationResponse createRubricCriteriaWithMatrixCheck(UUID rubricUuid, RubricCriteriaDTO rubricCriteriaDTO) {
+        rubricVersions.requireEditable(rubricUuid);
         // Create the criteria first
         RubricCriteriaDTO createdCriteria = createRubricCriteria(rubricUuid, rubricCriteriaDTO);
         

@@ -84,7 +84,12 @@ public record CourseLearningOutcomeDTO(
     @Schema(name = "CourseLearningOutcomeRubric")
     public record Rubric(
             @JsonProperty("uuid") UUID uuid,
-            @JsonProperty("title") String title
+            @JsonProperty("title") String title,
+            @Schema(description = "**[READ-ONLY]** The linked version's number.", accessMode = Schema.AccessMode.READ_ONLY)
+            @JsonProperty("version_number") Integer versionNumber,
+            @Schema(description = "**[READ-ONLY]** A newer version of the rubric when one exists; upgrade the course with "
+                    + "POST /courses/{uuid}/rubrics/{rubricUuid}/upgrade.", accessMode = Schema.AccessMode.READ_ONLY)
+            @JsonProperty("latest_version_uuid") UUID latestVersionUuid
     ) {
     }
 }

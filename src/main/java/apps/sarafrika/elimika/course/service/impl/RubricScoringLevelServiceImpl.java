@@ -3,6 +3,7 @@ package apps.sarafrika.elimika.course.service.impl;
 import apps.sarafrika.elimika.shared.exceptions.ResourceNotFoundException;
 import apps.sarafrika.elimika.shared.utils.GenericSpecificationBuilder;
 import apps.sarafrika.elimika.course.dto.RubricScoringLevelDTO;
+import apps.sarafrika.elimika.course.internal.RubricVersions;
 import apps.sarafrika.elimika.course.factory.RubricScoringLevelFactory;
 import apps.sarafrika.elimika.course.model.RubricScoringLevel;
 import apps.sarafrika.elimika.course.repository.RubricScoringLevelRepository;
@@ -37,12 +38,14 @@ public class RubricScoringLevelServiceImpl implements RubricScoringLevelService 
 
     private final RubricScoringLevelRepository rubricScoringLevelRepository;
     private final GenericSpecificationBuilder<RubricScoringLevel> specificationBuilder;
+    private final RubricVersions rubricVersions;
 
     private static final String SCORING_LEVEL_NOT_FOUND_TEMPLATE = "Rubric scoring level with ID %s not found";
     private static final String SCORING_LEVEL_NOT_FOUND_IN_RUBRIC_TEMPLATE = "Rubric scoring level with ID %s not found in rubric %s";
 
     @Override
     public RubricScoringLevelDTO createRubricScoringLevel(UUID rubricUuid, RubricScoringLevelDTO rubricScoringLevelDTO) {
+        rubricVersions.requireEditable(rubricUuid);
         RubricScoringLevel rubricScoringLevel = RubricScoringLevelFactory.toEntity(rubricScoringLevelDTO);
         rubricScoringLevel.setRubricUuid(rubricUuid);
 
@@ -98,6 +101,7 @@ public class RubricScoringLevelServiceImpl implements RubricScoringLevelService 
 
     @Override
     public RubricScoringLevelDTO updateRubricScoringLevel(UUID rubricUuid, UUID levelUuid, RubricScoringLevelDTO rubricScoringLevelDTO) {
+        rubricVersions.requireEditable(rubricUuid);
         RubricScoringLevel existingScoringLevel = rubricScoringLevelRepository.findByUuid(levelUuid)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         String.format(SCORING_LEVEL_NOT_FOUND_TEMPLATE, levelUuid)));
@@ -116,6 +120,7 @@ public class RubricScoringLevelServiceImpl implements RubricScoringLevelService 
 
     @Override
     public void deleteRubricScoringLevel(UUID rubricUuid, UUID levelUuid) {
+        rubricVersions.requireEditable(rubricUuid);
         RubricScoringLevel existingScoringLevel = rubricScoringLevelRepository.findByUuid(levelUuid)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         String.format(SCORING_LEVEL_NOT_FOUND_TEMPLATE, levelUuid)));
@@ -165,6 +170,7 @@ public class RubricScoringLevelServiceImpl implements RubricScoringLevelService 
 
     @Override
     public void reorderScoringLevels(UUID rubricUuid, Map<UUID, Integer> levelOrderMap) {
+        rubricVersions.requireEditable(rubricUuid);
         for (Map.Entry<UUID, Integer> entry : levelOrderMap.entrySet()) {
             UUID levelUuid = entry.getKey();
             Integer newOrder = entry.getValue();
@@ -186,6 +192,7 @@ public class RubricScoringLevelServiceImpl implements RubricScoringLevelService 
 
     @Override
     public List<RubricScoringLevelDTO> createRubricScoringLevelsBatch(UUID rubricUuid, List<RubricScoringLevelDTO> rubricScoringLevelDTOs) {
+        rubricVersions.requireEditable(rubricUuid);
         List<RubricScoringLevel> scoringLevels = new ArrayList<>();
         
         for (RubricScoringLevelDTO dto : rubricScoringLevelDTOs) {

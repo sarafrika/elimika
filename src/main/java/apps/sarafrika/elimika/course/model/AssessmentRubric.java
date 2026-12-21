@@ -68,4 +68,16 @@ public class AssessmentRubric extends BaseEntity {
 
     @Column(name = "min_passing_score", precision = 5, scale = 2)
     private java.math.BigDecimal minPassingScore;
+
+    /** Shared by every version of the rubric; version 1 has it equal to its own uuid. */
+    @Column(name = "family_uuid")
+    private UUID familyUuid;
+
+    /** 1 for the first version, then counting up within the family. */
+    @Column(name = "version_number")
+    private Integer versionNumber = 1;
+
+    /** The next version, once one was created; null on the latest version. */
+    @Column(name = "superseded_by_uuid")
+    private UUID supersededByUuid;
 }
