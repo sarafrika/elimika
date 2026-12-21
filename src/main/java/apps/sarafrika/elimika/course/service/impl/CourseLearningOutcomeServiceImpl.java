@@ -206,6 +206,21 @@ public class CourseLearningOutcomeServiceImpl implements CourseLearningOutcomeSe
                 row.setDisplayOrder(displayOrder);
                 changed = true;
             }
+            if (row.getAttainmentThresholdPercentage() == null
+                    || row.getAttainmentThresholdPercentage().compareTo(item.threshold()) != 0
+                    || !Objects.equals(row.getMinimumQualifyingTasks(), item.minimumTasks())
+                    || row.getEvidenceAggregation() != item.aggregation()
+                    || !Objects.equals(row.getRequiredForCompletion(), item.required())
+                    || !Objects.equals(row.getFinalEvidenceRequired(), item.finalRequired())
+                    || !Objects.equals(row.getWalletEligible(), item.wallet())) {
+                row.setAttainmentThresholdPercentage(item.threshold());
+                row.setMinimumQualifyingTasks(item.minimumTasks());
+                row.setEvidenceAggregation(item.aggregation());
+                row.setRequiredForCompletion(item.required());
+                row.setFinalEvidenceRequired(item.finalRequired());
+                row.setWalletEligible(item.wallet());
+                changed = true;
+            }
             desired.add(row);
         }
         existing.stream().filter(row -> !kept.contains(row.getUuid())).forEach(stale::add);
@@ -266,6 +281,12 @@ public class CourseLearningOutcomeServiceImpl implements CourseLearningOutcomeSe
                 row.getRubricUuids().stream()
                         .map(uuid -> new CourseLearningOutcomeDTO.Rubric(uuid, rubricTitles.get(uuid)))
                         .toList(),
+                row.getAttainmentThresholdPercentage(),
+                row.getMinimumQualifyingTasks(),
+                row.getEvidenceAggregation(),
+                row.getRequiredForCompletion(),
+                row.getFinalEvidenceRequired(),
+                row.getWalletEligible(),
                 row.getDisplayOrder() == null ? 0 : row.getDisplayOrder());
     }
 }

@@ -14,4 +14,6 @@ public interface CourseLearningOutcomeCompetencyRepository extends JpaRepository
     List<CourseLearningOutcomeCompetency> findByOutcomeUuidOrderByDisplayOrderAscIdAsc(UUID outcomeUuid);
 
     List<CourseLearningOutcomeCompetency> findByOutcomeUuidInOrderByDisplayOrderAscIdAsc(Collection<UUID> outcomeUuids);
+
+    List<CourseLearningOutcomeCompetency> findByUuidIn(Collection<UUID> uuids);
 }
