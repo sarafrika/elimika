@@ -1,3 +1,19 @@
+# [2.208.0](https://github.com/sarafrika/elimika/compare/v2.207.0...v2.208.0) (2026-12-21)
+
+
+### Bug Fixes
+
+* **course:** default a new line item's mandatory_pass to false and mock the result service's policy dependencies in its unit test ([5f94ebb](https://github.com/sarafrika/elimika/commit/5f94ebbbbc4197aec4781b91602af885de7c827e))
+* **course:** mirror a task's first gradebook rubric onto the assignment or quiz, and re-point tasks on a rubric upgrade ([3a2736d](https://github.com/sarafrika/elimika/commit/3a2736d133fc55449089727a70366505b928b73a))
+* **course:** validate a line item update on a copy so a taken lesson cell is refused by the rule, not the database ([#290](https://github.com/sarafrika/elimika/issues/290)) ([0b82d4f](https://github.com/sarafrika/elimika/commit/0b82d4f7425a3bf664a93fe2bd17ad8123a5de84))
+
+
+### Features
+
+* **course:** competency attainment and rubric versions ([#289](https://github.com/sarafrika/elimika/issues/289)) ([7acd4d5](https://github.com/sarafrika/elimika/commit/7acd4d5ed3abc60ee6fa1164faf145b13cb255c7))
+* **course:** course assessment policy with an attendance gate, must-pass tasks and reassessment rules ([3825cb0](https://github.com/sarafrika/elimika/commit/3825cb0713319d5bad2eca9d797c7c657c6b522b))
+* **course:** preview and validate a course assessment, and simulate a learner through it ([addbea0](https://github.com/sarafrika/elimika/commit/addbea085ef68cd917b00cc2f078443547ae7488))
+
 # [2.207.0](https://github.com/sarafrika/elimika/compare/v2.206.0...v2.207.0) (2026-12-21)
 
 
