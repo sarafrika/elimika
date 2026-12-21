@@ -167,20 +167,26 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         Set<UUID> attachedRubricUuids = new HashSet<>(existingLineItem.getRubricUuids());
         attachedRubricUuids.addAll(assessment.getRubricUuids());
 
-        updateLineItemFields(existingLineItem, lineItemDTO);
-        if (existingLineItem.getCourseAssessmentUuid() == null) {
-            existingLineItem.setCourseAssessmentUuid(assessmentUuid);
+        // Validate a transient copy: the checks query the database, and a dirty managed entity would be
+        // flushed first, so a refused change (say, a lesson cell another item holds) would surface as a
+        // constraint violation instead of the rule that refuses it.
+        CourseAssessmentLineItem candidate = new CourseAssessmentLineItem();
+        copyLineItemState(existingLineItem, candidate);
+        updateLineItemFields(candidate, lineItemDTO);
+        if (candidate.getCourseAssessmentUuid() == null) {
+            candidate.setCourseAssessmentUuid(assessmentUuid);
         }
-        if (existingLineItem.getDisplayOrder() == null) {
-            existingLineItem.setDisplayOrder(nextDisplayOrder(assessmentUuid));
+        if (candidate.getDisplayOrder() == null) {
+            candidate.setDisplayOrder(nextDisplayOrder(assessmentUuid));
         }
-        if (existingLineItem.getActive() == null) {
-            existingLineItem.setActive(Boolean.TRUE);
+        if (candidate.getActive() == null) {
+            candidate.setActive(Boolean.TRUE);
         }
 
-        validateLineItem(assessment, courseUuid, existingLineItem, existingLineItem.getUuid());
-        outcomeLinkedRubrics.requireLinked(courseUuid, existingLineItem.getRubricUuids(), attachedRubricUuids);
+        validateLineItem(assessment, courseUuid, candidate, existingLineItem.getUuid());
+        outcomeLinkedRubrics.requireLinked(courseUuid, candidate.getRubricUuids(), attachedRubricUuids);
 
+        copyLineItemState(candidate, existingLineItem);
         CourseAssessmentLineItem updatedLineItem = lineItemRepository.save(existingLineItem);
         if (lineItemDTO.criteria() != null) {
             replaceLineItemCriteria(assessment, updatedLineItem, lineItemDTO.criteria());
@@ -1742,6 +1748,25 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
                 .max(Integer::compareTo)
                 .map(maxOrder -> maxOrder + 1)
                 .orElse(1);
+    }
+
+    /** The editable state of a line item, without its identity or audit columns. */
+    private static void copyLineItemState(CourseAssessmentLineItem from, CourseAssessmentLineItem to) {
+        to.setCourseAssessmentUuid(from.getCourseAssessmentUuid());
+        to.setTitle(from.getTitle());
+        to.setDescription(from.getDescription());
+        to.setLessonUuid(from.getLessonUuid());
+        to.setItemType(from.getItemType());
+        to.setAssignmentUuid(from.getAssignmentUuid());
+        to.setQuizUuid(from.getQuizUuid());
+        to.setRubricUuids(from.getRubricUuids() == null ? new ArrayList<>() : new ArrayList<>(from.getRubricUuids()));
+        to.setScheduledInstanceUuid(from.getScheduledInstanceUuid());
+        to.setMaxScore(from.getMaxScore());
+        to.setWeightPercentage(from.getWeightPercentage());
+        to.setDisplayOrder(from.getDisplayOrder());
+        to.setActive(from.getActive());
+        to.setDueAt(from.getDueAt());
+        to.setSourceLineItemUuid(from.getSourceLineItemUuid());
     }
 
     private void updateLineItemFields(CourseAssessmentLineItem lineItem, CourseAssessmentLineItemDTO dto) {
