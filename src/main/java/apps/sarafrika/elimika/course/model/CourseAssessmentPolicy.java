@@ -1,0 +1,48 @@
+package apps.sarafrika.elimika.course.model;
+
+import apps.sarafrika.elimika.course.util.enums.MandatoryTaskFailure;
+import apps.sarafrika.elimika.course.util.enums.SelectedAttempt;
+import apps.sarafrika.elimika.shared.model.BaseEntity;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Table;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+import java.math.BigDecimal;
+import java.util.UUID;
+
+/** A course's assessment policy: the gates and reassessment rules the gradebook enforces. */
+@Entity
+@Table(name = "course_assessment_policies")
+@Getter
+@Setter
+@NoArgsConstructor
+public class CourseAssessmentPolicy extends BaseEntity {
+
+    @Column(name = "course_uuid")
+    private UUID courseUuid;
+
+    /** The attendance component's percentage must reach this to pass; null for no gate. */
+    @Column(name = "minimum_attendance_percentage")
+    private BigDecimal minimumAttendancePercentage;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "mandatory_task_failure")
+    private MandatoryTaskFailure mandatoryTaskFailure = MandatoryTaskFailure.BLOCK_COMPLETION;
+
+    /** Grade revisions allowed per task, the first included; null for no limit. */
+    @Column(name = "max_attempts")
+    private Integer maxAttempts;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "selected_attempt")
+    private SelectedAttempt selectedAttempt = SelectedAttempt.LATEST;
+
+    /** A reassessment's percentage is capped here; 100 for no cap. */
+    @Column(name = "reassessment_cap_percentage")
+    private BigDecimal reassessmentCapPercentage = new BigDecimal("100.00");
+}

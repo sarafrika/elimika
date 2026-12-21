@@ -121,7 +121,19 @@ public record CourseAssessmentLineItemDTO(
         @Valid
         @Size(max = 100, message = "A task can map at most 100 pieces of evidence")
         @JsonProperty("evidence")
-        List<CourseAssessmentLineItemEvidenceDTO> evidence
+        List<CourseAssessmentLineItemEvidenceDTO> evidence,
+
+        @Schema(description = "**[OPTIONAL]** Percentage the learner must reach on this task; omitted falls back to the "
+                + "course pass mark. Acted on only when `mandatory_pass` is true.", example = "60")
+        @DecimalMin(value = "0", message = "A task pass mark must be between 0 and 100")
+        @DecimalMax(value = "100", message = "A task pass mark must be between 0 and 100")
+        @JsonProperty("pass_mark_percentage")
+        BigDecimal passMarkPercentage,
+
+        @Schema(description = "**[OPTIONAL]** Whether the learner must reach the pass mark on this task. What a failure "
+                + "does (block the course result, or count as zero) is the course policy's `mandatory_task_failure`.")
+        @JsonProperty("mandatory_pass")
+        Boolean mandatoryPass
 ) {
 
     /** The rubric list the caller asked for: {@code rubric_uuids}, else {@code rubric_uuid} as one rubric, else empty. */

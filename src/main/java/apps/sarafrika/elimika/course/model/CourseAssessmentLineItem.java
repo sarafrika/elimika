@@ -73,6 +73,14 @@ public class CourseAssessmentLineItem extends BaseEntity {
     @Column(name = "due_at")
     private LocalDateTime dueAt;
 
+    /** Percentage the learner must reach on this task; null falls back to the course pass mark. */
+    @Column(name = "pass_mark_percentage")
+    private BigDecimal passMarkPercentage;
+
+    /** A must-pass task below its pass mark blocks the course result, or counts as zero, per the policy. */
+    @Column(name = "mandatory_pass")
+    private Boolean mandatoryPass = Boolean.FALSE;
+
     /**
      * On a draft line item, the live line item it will be promoted onto. NULL means the edit
      * adds it. Preserves live uuids so line-item scores and rubric evaluations stay valid.

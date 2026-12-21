@@ -1299,6 +1299,8 @@ public class CourseDraftServiceImpl implements CourseDraftService {
                 item.setWeightPercentage(decimal(itemNode, "weight_percentage"));
                 String dueAt = text(itemNode, "due_at");
                 item.setDueAt(dueAt == null ? null : LocalDateTime.parse(dueAt));
+                item.setPassMarkPercentage(decimal(itemNode, "pass_mark_percentage"));
+                item.setMandatoryPass(Boolean.TRUE.equals(bool(itemNode, "mandatory_pass")));
                 item.setDisplayOrder(integer(itemNode, "display_order"));
                 item.setRubricUuids(rubricUuids(itemNode));
                 item.setActive(bool(itemNode, "active"));
@@ -1649,6 +1651,8 @@ public class CourseDraftServiceImpl implements CourseDraftService {
                 inode.put("max_score", dec(item.getMaxScore()));
                 inode.put("weight_percentage", dec(item.getWeightPercentage()));
                 inode.put("due_at", item.getDueAt() == null ? null : item.getDueAt().toString());
+                inode.put("pass_mark_percentage", dec(item.getPassMarkPercentage()));
+                inode.put("mandatory_pass", item.getMandatoryPass());
                 inode.put("display_order", item.getDisplayOrder());
                 ArrayNode itemRubrics = inode.putArray("rubric_uuids");
                 item.getRubricUuids().forEach(rubricUuid -> {
@@ -2317,6 +2321,8 @@ public class CourseDraftServiceImpl implements CourseDraftService {
         to.setDisplayOrder(from.getDisplayOrder());
         to.setActive(from.getActive() == null ? Boolean.TRUE : from.getActive());
         to.setDueAt(from.getDueAt());
+        to.setPassMarkPercentage(from.getPassMarkPercentage());
+        to.setMandatoryPass(from.getMandatoryPass());
     }
 
     private void copyLineItemCriteria(UUID sourceLineItemUuid, UUID targetLineItemUuid) {

@@ -39,6 +39,9 @@ import apps.sarafrika.elimika.course.model.CourseLearningOutcomeCompetency;
 import apps.sarafrika.elimika.course.model.CourseLearningOutcome;
 import apps.sarafrika.elimika.course.model.CourseAssessmentLineItemEvidence;
 import apps.sarafrika.elimika.course.internal.CompetencyAttainmentService;
+import apps.sarafrika.elimika.course.util.enums.SelectedAttempt;
+import apps.sarafrika.elimika.course.util.enums.MandatoryTaskFailure;
+import apps.sarafrika.elimika.course.internal.CourseAssessmentPolicies;
 import apps.sarafrika.elimika.course.dto.CourseCompetencyAttainmentDTO;
 import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemEvidenceDTO;
 import apps.sarafrika.elimika.course.model.CourseAssessmentLineItem;
@@ -143,6 +146,7 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
     private final ObjectProvider<SessionReportLockLookup> sessionReportLocks;
     private final org.springframework.context.ApplicationEventPublisher eventPublisher;
     private final OutcomeLinkedRubrics outcomeLinkedRubrics;
+    private final CourseAssessmentPolicies assessmentPolicies;
 
     @Override
     public CourseAssessmentLineItemDTO createLineItem(UUID courseUuid, UUID assessmentUuid, CourseAssessmentLineItemDTO lineItemDTO) {
@@ -781,6 +785,19 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
                 .findByLineItemUuidAndEnrollmentUuid(lineItem.getUuid(), enrollmentUuid)
                 .orElseGet(CourseAssessmentLineItemScore::new);
 
+        // Reassessment rules: every recorded grade is an attempt, the first included.
+        CourseAssessmentPolicies.Effective policy = courseAssessmentRepository.findByUuid(lineItem.getCourseAssessmentUuid())
+                .map(assessment -> assessmentPolicies.effective(assessment.getCourseUuid()))
+                .orElse(null);
+        int attempt = gradeRevisionRepository.findLatestRevisionNumber(lineItem.getUuid(), enrollmentUuid) + 1;
+        if (policy != null && policy.maxAttempts() != null && attempt > policy.maxAttempts()) {
+            throw new IllegalArgumentException("This course allows " + policy.maxAttempts() + " attempt"
+                    + (policy.maxAttempts() == 1 ? "" : "s") + " at a task; attempt " + attempt + " is not permitted");
+        }
+        BigDecimal previousScore = score.getScore();
+        BigDecimal previousMax = score.getMaxScore();
+        BigDecimal previousPercentage = score.getPercentage();
+
         score.setLineItemUuid(lineItem.getUuid());
         score.setEnrollmentUuid(enrollmentUuid);
         score.setComments(comments);
@@ -788,6 +805,22 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         score.setGradedByUuid(gradedByUuid);
         score.setExcused(Boolean.FALSE);
         applyScoreValues(score, scoreValue, maxScoreValue, lineItem.getMaxScore());
+        if (policy != null && attempt > 1) {
+            if (policy.capsReassessments() && score.getPercentage() != null
+                    && score.getPercentage().compareTo(policy.reassessmentCapPercentage()) > 0) {
+                score.setPercentage(policy.reassessmentCapPercentage().setScale(2, RoundingMode.HALF_UP));
+                score.setScore(score.getMaxScore().multiply(policy.reassessmentCapPercentage())
+                        .divide(ONE_HUNDRED, 2, RoundingMode.HALF_UP));
+                score.setComments(appendNote(comments, "Reassessment capped at " + policy.reassessmentCapPercentage().stripTrailingZeros().toPlainString() + "%"));
+            }
+            if (policy.selectedAttempt() == SelectedAttempt.BEST && previousPercentage != null
+                    && score.getPercentage() != null && previousPercentage.compareTo(score.getPercentage()) > 0) {
+                score.setScore(previousScore);
+                score.setMaxScore(previousMax);
+                score.setPercentage(previousPercentage);
+                score.setComments(appendNote(comments, "Earlier attempt kept as the best"));
+            }
+        }
         CourseAssessmentLineItemScore saved = lineItemScoreRepository.save(score);
         gradeRevisionRecorder.record(lineItem, saved, criteria);
         if (saved.getPercentage() != null) {
@@ -1539,6 +1572,20 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         return maxScore != null && maxScore.compareTo(BigDecimal.ZERO) > 0 ? maxScore : BigDecimal.valueOf(100);
     }
 
+    /** Whether a must-pass task's recorded score is below the pass mark it is held to. */
+    static boolean belowPassMark(CourseAssessmentPolicies.Effective policy, CourseAssessmentLineItem lineItem,
+                                 CourseAssessmentLineItemScore score) {
+        if (!Boolean.TRUE.equals(lineItem.getMandatoryPass()) || score == null || score.getPercentage() == null) {
+            return false;
+        }
+        BigDecimal passMark = policy.taskPassMark(lineItem.getPassMarkPercentage());
+        return passMark != null && score.getPercentage().compareTo(passMark) < 0;
+    }
+
+    private static String appendNote(String comments, String note) {
+        return comments == null || comments.isBlank() ? note : comments + " (" + note + ")";
+    }
+
     private void applyScoreValues(
             CourseAssessmentLineItemScore score,
             BigDecimal rawScore,
@@ -1595,10 +1642,25 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
                 .filter(score -> score.getPercentage() != null)
                 .collect(Collectors.toMap(CourseAssessmentLineItemScore::getLineItemUuid, Function.identity()));
 
+        CourseAssessmentPolicies.Effective policy = assessmentPolicies.effective(assessment.getCourseUuid());
         List<ScoredLineItem> scoredLineItems = lineItems.stream()
                 .map(lineItem -> {
                     CourseAssessmentLineItemScore lineItemScore = scoresByLineItemUuid.get(lineItem.getUuid());
-                    return lineItemScore == null ? null : new ScoredLineItem(lineItem, lineItemScore);
+                    if (lineItemScore == null) {
+                        return null;
+                    }
+                    // Under the zero_task rule a must-pass task below its pass mark counts as nothing in its component.
+                    if (policy.mandatoryTaskFailure() == MandatoryTaskFailure.ZERO_TASK && belowPassMark(policy, lineItem, lineItemScore)) {
+                        CourseAssessmentLineItemScore zero = new CourseAssessmentLineItemScore();
+                        zero.setLineItemUuid(lineItemScore.getLineItemUuid());
+                        zero.setEnrollmentUuid(lineItemScore.getEnrollmentUuid());
+                        zero.setScore(BigDecimal.ZERO);
+                        zero.setMaxScore(lineItemScore.getMaxScore());
+                        zero.setPercentage(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
+                        zero.setGradedAt(lineItemScore.getGradedAt());
+                        return new ScoredLineItem(lineItem, zero);
+                    }
+                    return new ScoredLineItem(lineItem, lineItemScore);
                 })
                 .filter(Objects::nonNull)
                 .toList();
@@ -1819,6 +1881,8 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         to.setDisplayOrder(from.getDisplayOrder());
         to.setActive(from.getActive());
         to.setDueAt(from.getDueAt());
+        to.setPassMarkPercentage(from.getPassMarkPercentage());
+        to.setMandatoryPass(from.getMandatoryPass());
         to.setSourceLineItemUuid(from.getSourceLineItemUuid());
     }
 
@@ -1850,6 +1914,12 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         }
         if (dto.displayOrder() != null) {
             lineItem.setDisplayOrder(dto.displayOrder());
+        }
+        if (dto.passMarkPercentage() != null || dto.mandatoryPass() != null) {
+            lineItem.setPassMarkPercentage(dto.passMarkPercentage());
+        }
+        if (dto.mandatoryPass() != null) {
+            lineItem.setMandatoryPass(dto.mandatoryPass());
         }
         if (dto.active() != null) {
             lineItem.setActive(dto.active());
