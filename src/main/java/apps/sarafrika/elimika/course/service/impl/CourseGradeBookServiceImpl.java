@@ -30,7 +30,9 @@ import apps.sarafrika.elimika.course.internal.CourseResultService;
 import apps.sarafrika.elimika.course.internal.EffectiveRubrics;
 import apps.sarafrika.elimika.course.internal.OutcomeLinkedRubrics;
 import apps.sarafrika.elimika.course.model.CourseAssessment;
+import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemCriterionDTO;
 import apps.sarafrika.elimika.course.model.CourseAssessmentLineItem;
+import apps.sarafrika.elimika.course.model.CourseAssessmentLineItemCriterion;
 import apps.sarafrika.elimika.course.model.CourseAssessmentLineItemRubricEvaluation;
 import apps.sarafrika.elimika.course.model.CourseAssessmentLineItemRubricEvaluationRow;
 import apps.sarafrika.elimika.course.model.CourseAssessmentLineItemScore;
@@ -42,6 +44,7 @@ import apps.sarafrika.elimika.course.model.RubricCriteria;
 import apps.sarafrika.elimika.course.model.RubricScoringLevel;
 import apps.sarafrika.elimika.course.repository.AssessmentRubricRepository;
 import apps.sarafrika.elimika.course.repository.AssignmentRepository;
+import apps.sarafrika.elimika.course.repository.CourseAssessmentLineItemCriterionRepository;
 import apps.sarafrika.elimika.course.repository.CourseAssessmentLineItemRepository;
 import apps.sarafrika.elimika.course.repository.CourseAssessmentLineItemRubricEvaluationRepository;
 import apps.sarafrika.elimika.course.repository.CourseAssessmentLineItemRubricEvaluationRowRepository;
@@ -105,6 +108,7 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
 
     private final CourseAssessmentRepository courseAssessmentRepository;
     private final CourseAssessmentLineItemRepository lineItemRepository;
+    private final CourseAssessmentLineItemCriterionRepository lineItemCriterionRepository;
     private final CourseAssessmentLineItemScoreRepository lineItemScoreRepository;
     private final CourseAssessmentScoreRepository courseAssessmentScoreRepository;
     private final CourseEnrollmentRepository courseEnrollmentRepository;
@@ -137,18 +141,18 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         outcomeLinkedRubrics.requireLinked(courseUuid, lineItem.getRubricUuids(), assessment.getRubricUuids());
 
         CourseAssessmentLineItem savedLineItem = lineItemRepository.save(lineItem);
+        if (lineItemDTO.criteria() != null) {
+            replaceLineItemCriteria(assessment, savedLineItem, lineItemDTO.criteria());
+        }
         recalculateAssessmentForCourseEnrollments(courseUuid, assessment.getUuid());
-        return CourseAssessmentLineItemFactory.toDTO(savedLineItem);
+        return lineItemDto(savedLineItem);
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<CourseAssessmentLineItemDTO> getLineItems(UUID courseUuid, UUID assessmentUuid) {
         getAssessmentOrThrow(courseUuid, assessmentUuid);
-        return lineItemRepository.findByCourseAssessmentUuidOrderByDisplayOrderAscCreatedDateAsc(assessmentUuid)
-                .stream()
-                .map(CourseAssessmentLineItemFactory::toDTO)
-                .toList();
+        return lineItemDtos(lineItemRepository.findByCourseAssessmentUuidOrderByDisplayOrderAscCreatedDateAsc(assessmentUuid));
     }
 
     @Override
@@ -178,8 +182,14 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         outcomeLinkedRubrics.requireLinked(courseUuid, existingLineItem.getRubricUuids(), attachedRubricUuids);
 
         CourseAssessmentLineItem updatedLineItem = lineItemRepository.save(existingLineItem);
+        if (lineItemDTO.criteria() != null) {
+            replaceLineItemCriteria(assessment, updatedLineItem, lineItemDTO.criteria());
+        } else {
+            // The rubric list may have changed under an existing selection; drop rows whose rubric is gone.
+            pruneLineItemCriteria(assessment, updatedLineItem);
+        }
         recalculateAssessmentForCourseEnrollments(courseUuid, assessment.getUuid());
-        return CourseAssessmentLineItemFactory.toDTO(updatedLineItem);
+        return lineItemDto(updatedLineItem);
     }
 
     @Override
@@ -370,6 +380,9 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         List<CourseGradeBookDTO.ComponentDTO> components = new ArrayList<>();
         BigDecimal configuredWeightPercentage = BigDecimal.ZERO;
         BigDecimal gradedWeightPercentage = BigDecimal.ZERO;
+        Map<UUID, CourseAssessmentLineItemDTO> lineItemDtosByUuid = lineItemDtos(lineItemsByAssessment.values().stream()
+                .flatMap(List::stream).toList()).stream()
+                .collect(Collectors.toMap(CourseAssessmentLineItemDTO::uuid, Function.identity()));
 
         for (CourseAssessment assessment : assessments) {
             BigDecimal componentWeight = defaultWeight(assessment.getWeightPercentage());
@@ -386,7 +399,7 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
                     .sorted(Comparator.comparing(CourseAssessmentLineItem::getDisplayOrder, Comparator.nullsLast(Integer::compareTo))
                             .thenComparing(CourseAssessmentLineItem::getCreatedDate, Comparator.nullsLast(LocalDateTime::compareTo)))
                     .map(lineItem -> new CourseGradeBookDTO.LineItemEntryDTO(
-                            CourseAssessmentLineItemFactory.toDTO(lineItem),
+                            lineItemDtosByUuid.get(lineItem.getUuid()),
                             CourseAssessmentLineItemScoreFactory.toDTO(lineItemScoresByItemUuid.get(lineItem.getUuid()))
                     ))
                     .toList();
@@ -960,7 +973,8 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
             CourseAssessmentLineItemRubricEvaluationDTO evaluationDTO
     ) {
         getRubricOrThrow(rubricUuid);
-        List<RubricCriteria> criteria = getRubricCriteria(rubricUuid);
+        List<CourseAssessmentLineItemCriterion> taskCriteria = selectedCriteria(lineItemUuid, rubricUuid);
+        List<RubricCriteria> criteria = restrictToSelection(getRubricCriteria(rubricUuid), taskCriteria);
         List<RubricScoringLevel> scoringLevels = getRubricScoringLevels(rubricUuid);
         if (evaluationDTO != null && evaluationDTO.status() == CourseAssessmentLineItemRubricEvaluationStatus.PENDING) {
             saveDraftEvaluation(lineItemUuid, enrollmentUuid, rubricUuid, criteria, scoringLevels, evaluationDTO);
@@ -968,12 +982,34 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         }
         List<ValidatedRubricSelection> validatedSelections = validateRubricSelections(criteria, scoringLevels, evaluationDTO, true);
 
-        BigDecimal score = validatedSelections.stream()
-                .map(selection -> selection.scoringLevel().getPoints())
-                .filter(Objects::nonNull)
-                .reduce(BigDecimal.ZERO, BigDecimal::add)
-                .setScale(2, RoundingMode.HALF_UP);
-        BigDecimal maxScore = resolveRubricMaxScore(criteria, scoringLevels);
+        BigDecimal score;
+        BigDecimal maxScore;
+        if (taskCriteria.isEmpty()) {
+            score = validatedSelections.stream()
+                    .map(selection -> selection.scoringLevel().getPoints())
+                    .filter(Objects::nonNull)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add)
+                    .setScale(2, RoundingMode.HALF_UP);
+            maxScore = resolveRubricMaxScore(criteria, scoringLevels);
+        } else {
+            // Task-specific weights: each criterion contributes its share of the top level's points.
+            BigDecimal topPoints = topPoints(scoringLevels);
+            Map<UUID, BigDecimal> weights = taskCriteria.stream()
+                    .collect(Collectors.toMap(CourseAssessmentLineItemCriterion::getCriteriaUuid,
+                            CourseAssessmentLineItemCriterion::getWeightPercentage));
+            score = BigDecimal.ZERO;
+            maxScore = BigDecimal.ZERO;
+            for (ValidatedRubricSelection selection : validatedSelections) {
+                BigDecimal share = weights.get(selection.criteria().getUuid()).divide(ONE_HUNDRED, DIVISION_SCALE, RoundingMode.HALF_UP);
+                score = score.add(share.multiply(selection.scoringLevel().getPoints()));
+                maxScore = maxScore.add(share.multiply(topPoints));
+            }
+            score = score.setScale(2, RoundingMode.HALF_UP);
+            maxScore = maxScore.setScale(2, RoundingMode.HALF_UP);
+            if (maxScore.signum() <= 0) {
+                throw new IllegalStateException("Cannot score a task whose selected criteria carry no weight");
+            }
+        }
         BigDecimal percentage = score
                 .divide(maxScore, DIVISION_SCALE, RoundingMode.HALF_UP)
                 .multiply(ONE_HUNDRED)
@@ -1910,6 +1946,115 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
             BigDecimal percentage,
             LocalDateTime gradedAt
     ) {
+    }
+
+    // ---------------------------------------------------------------- task-specific criteria
+
+    /** The task's selected criteria for one rubric, in the task's order; empty means every criterion. */
+    private List<CourseAssessmentLineItemCriterion> selectedCriteria(UUID lineItemUuid, UUID rubricUuid) {
+        return lineItemCriterionRepository.findByLineItemUuidOrderByDisplayOrderAscIdAsc(lineItemUuid).stream()
+                .filter(row -> rubricUuid.equals(row.getRubricUuid()))
+                .toList();
+    }
+
+    /** The rubric's criteria narrowed to the task's selection, in the task's order. */
+    private static List<RubricCriteria> restrictToSelection(List<RubricCriteria> criteria,
+                                                            List<CourseAssessmentLineItemCriterion> selection) {
+        if (selection.isEmpty()) {
+            return criteria;
+        }
+        Map<UUID, RubricCriteria> byUuid = criteria.stream()
+                .collect(Collectors.toMap(RubricCriteria::getUuid, Function.identity()));
+        return selection.stream()
+                .map(row -> byUuid.get(row.getCriteriaUuid()))
+                .filter(Objects::nonNull)
+                .toList();
+    }
+
+    private static BigDecimal topPoints(List<RubricScoringLevel> scoringLevels) {
+        return scoringLevels.stream()
+                .map(RubricScoringLevel::getPoints)
+                .filter(Objects::nonNull)
+                .max(Comparator.naturalOrder())
+                .filter(points -> points.signum() > 0)
+                .orElseThrow(() -> new IllegalStateException("Cannot score a rubric without a positive scoring level"));
+    }
+
+    /**
+     * Replaces the task's criteria selection. Every row names one of the task's rubrics and a criterion
+     * of that rubric, each criterion once, and the weights add up to 100.
+     */
+    private void replaceLineItemCriteria(CourseAssessment assessment, CourseAssessmentLineItem lineItem,
+                                         List<CourseAssessmentLineItemCriterionDTO> requested) {
+        List<UUID> rubrics = EffectiveRubrics.of(assessment, lineItem);
+        Set<UUID> seen = new HashSet<>();
+        BigDecimal total = BigDecimal.ZERO;
+        List<CourseAssessmentLineItemCriterion> rows = new ArrayList<>();
+        for (int index = 0; index < requested.size(); index++) {
+            CourseAssessmentLineItemCriterionDTO dto = requested.get(index);
+            if (!rubrics.contains(dto.rubricUuid())) {
+                throw new IllegalArgumentException("Criterion rubric " + dto.rubricUuid()
+                        + " is not one of this task's rubrics; attach the rubric to the task first");
+            }
+            RubricCriteria criterion = rubricCriteriaRepository.findByUuidAndRubricUuid(dto.criteriaUuid(), dto.rubricUuid())
+                    .orElseThrow(() -> new IllegalArgumentException("Criterion " + dto.criteriaUuid()
+                            + " does not belong to rubric " + dto.rubricUuid()));
+            if (!seen.add(criterion.getUuid())) {
+                throw new IllegalArgumentException("A criterion can be selected only once per task");
+            }
+            total = total.add(dto.weightPercentage());
+            rows.add(new CourseAssessmentLineItemCriterion(lineItem.getUuid(), dto.rubricUuid(), criterion.getUuid(),
+                    dto.weightPercentage().setScale(2, RoundingMode.HALF_UP), index + 1));
+        }
+        if (!rows.isEmpty() && total.setScale(2, RoundingMode.HALF_UP).compareTo(ONE_HUNDRED) != 0) {
+            throw new IllegalArgumentException("Criterion weights must add up to 100%; they add up to " + total.setScale(2, RoundingMode.HALF_UP) + "%");
+        }
+        lineItemCriterionRepository.deleteByLineItemUuid(lineItem.getUuid());
+        lineItemCriterionRepository.flush();
+        lineItemCriterionRepository.saveAll(rows);
+    }
+
+    /** Drops selected criteria whose rubric the task no longer marks against. */
+    private void pruneLineItemCriteria(CourseAssessment assessment, CourseAssessmentLineItem lineItem) {
+        Set<UUID> rubrics = new HashSet<>(EffectiveRubrics.of(assessment, lineItem));
+        List<CourseAssessmentLineItemCriterion> stale = lineItemCriterionRepository
+                .findByLineItemUuidOrderByDisplayOrderAscIdAsc(lineItem.getUuid()).stream()
+                .filter(row -> !rubrics.contains(row.getRubricUuid()))
+                .toList();
+        if (!stale.isEmpty()) {
+            lineItemCriterionRepository.deleteAll(stale);
+        }
+    }
+
+    private CourseAssessmentLineItemDTO lineItemDto(CourseAssessmentLineItem lineItem) {
+        return lineItemDtos(List.of(lineItem)).getFirst();
+    }
+
+    /** Line item DTOs with their criteria selection, named, in one batch. */
+    private List<CourseAssessmentLineItemDTO> lineItemDtos(List<CourseAssessmentLineItem> lineItems) {
+        if (lineItems.isEmpty()) {
+            return List.of();
+        }
+        List<CourseAssessmentLineItemCriterion> rows = lineItemCriterionRepository.findByLineItemUuidInOrderByDisplayOrderAscIdAsc(
+                lineItems.stream().map(CourseAssessmentLineItem::getUuid).toList());
+        Map<UUID, String> rubricTitles = rows.isEmpty() ? Map.of() : assessmentRubricRepository
+                .findByUuidIn(rows.stream().map(CourseAssessmentLineItemCriterion::getRubricUuid).distinct().toList()).stream()
+                .collect(Collectors.toMap(AssessmentRubric::getUuid, rubric -> Objects.toString(rubric.getTitle(), "")));
+        Map<UUID, String> criteriaNames = rows.isEmpty() ? Map.of() : rubricCriteriaRepository
+                .findAllById(List.of()).stream().collect(Collectors.toMap(RubricCriteria::getUuid, RubricCriteria::getComponentName));
+        Map<UUID, String> names = new HashMap<>(criteriaNames);
+        for (UUID criteriaUuid : rows.stream().map(CourseAssessmentLineItemCriterion::getCriteriaUuid).distinct().toList()) {
+            rubricCriteriaRepository.findByUuid(criteriaUuid).ifPresent(c -> names.put(c.getUuid(), c.getComponentName()));
+        }
+        Map<UUID, List<CourseAssessmentLineItemCriterionDTO>> byItem = new HashMap<>();
+        for (CourseAssessmentLineItemCriterion row : rows) {
+            byItem.computeIfAbsent(row.getLineItemUuid(), key -> new ArrayList<>()).add(new CourseAssessmentLineItemCriterionDTO(
+                    row.getRubricUuid(), rubricTitles.get(row.getRubricUuid()), row.getCriteriaUuid(), names.get(row.getCriteriaUuid()),
+                    row.getWeightPercentage(), row.getDisplayOrder()));
+        }
+        return lineItems.stream()
+                .map(item -> CourseAssessmentLineItemFactory.toDTO(item, byItem.getOrDefault(item.getUuid(), List.of())))
+                .toList();
     }
 
     private record ValidatedRubricSelection(

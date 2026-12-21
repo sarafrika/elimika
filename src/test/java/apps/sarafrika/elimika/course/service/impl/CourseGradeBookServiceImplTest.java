@@ -116,6 +116,8 @@ class CourseGradeBookServiceImplTest {
 
     @Mock
     private RubricCriteriaRepository rubricCriteriaRepository;
+    @Mock
+    private apps.sarafrika.elimika.course.repository.CourseAssessmentLineItemCriterionRepository lineItemCriterionRepository;
 
     @Mock
     private RubricScoringLevelRepository rubricScoringLevelRepository;
@@ -140,6 +142,7 @@ class CourseGradeBookServiceImplTest {
         service = new CourseGradeBookServiceImpl(
                 courseAssessmentRepository,
                 lineItemRepository,
+                lineItemCriterionRepository,
                 lineItemScoreRepository,
                 courseAssessmentScoreRepository,
                 courseEnrollmentRepository,
@@ -380,6 +383,7 @@ class CourseGradeBookServiceImplTest {
                 null,
                 null,
                 null,
+                null,
                 null
         );
 
@@ -431,6 +435,7 @@ class CourseGradeBookServiceImplTest {
                 null,
                 null,
                 true,
+                null,
                 null,
                 null,
                 null,
