@@ -1847,6 +1847,9 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
     }
 
     private void applyCreateDefaults(CourseAssessmentLineItem lineItem) {
+        if (lineItem.getMandatoryPass() == null) {
+            lineItem.setMandatoryPass(Boolean.FALSE);
+        }
         if (lineItem.getDisplayOrder() == null && lineItem.getCourseAssessmentUuid() != null) {
             lineItem.setDisplayOrder(nextDisplayOrder(lineItem.getCourseAssessmentUuid()));
         }

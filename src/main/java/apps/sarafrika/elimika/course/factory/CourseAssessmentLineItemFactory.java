@@ -77,7 +77,7 @@ public class CourseAssessmentLineItemFactory {
         entity.setActive(dto.active());
         entity.setDueAt(dto.dueAt());
         entity.setPassMarkPercentage(dto.passMarkPercentage());
-        entity.setMandatoryPass(dto.mandatoryPass());
+        entity.setMandatoryPass(dto.mandatoryPass() == null ? Boolean.FALSE : dto.mandatoryPass());
         entity.setCreatedDate(dto.createdDate());
         entity.setCreatedBy(dto.createdBy());
         entity.setLastModifiedDate(dto.updatedDate());

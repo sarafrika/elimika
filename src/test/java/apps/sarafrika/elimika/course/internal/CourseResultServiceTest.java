@@ -50,6 +50,12 @@ class CourseResultServiceTest {
     private CourseAssessmentLineItemRubricEvaluationRepository rubricEvaluationRepository;
     @Mock
     private ApplicationEventPublisher eventPublisher;
+    @Mock
+    private CompetencyAttainmentService competencyAttainmentService;
+    @Mock
+    private CourseAssessmentPolicies assessmentPolicies;
+    @Mock
+    private apps.sarafrika.elimika.course.repository.CourseAssessmentScoreRepository courseAssessmentScoreRepository;
 
     @InjectMocks
     private CourseResultService service;
@@ -62,6 +68,10 @@ class CourseResultServiceTest {
 
     @BeforeEach
     void setUp() {
+        when(assessmentPolicies.effective(any())).thenReturn(new CourseAssessmentPolicies.Effective(
+                null, null, apps.sarafrika.elimika.course.util.enums.MandatoryTaskFailure.BLOCK_COMPLETION, null,
+                apps.sarafrika.elimika.course.util.enums.SelectedAttempt.LATEST, new BigDecimal("100.00")));
+        when(competencyAttainmentService.unattainedRequired(any(), any())).thenReturn(List.of());
         enrollment = new CourseEnrollment();
         enrollment.setUuid(enrollmentUuid);
         enrollment.setCourseUuid(courseUuid);
