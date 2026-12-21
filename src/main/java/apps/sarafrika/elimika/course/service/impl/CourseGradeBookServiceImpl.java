@@ -161,6 +161,7 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         if (lineItemDTO.evidence() != null) {
             replaceLineItemEvidence(courseUuid, assessment, savedLineItem, lineItemDTO.evidence());
         }
+        mirrorRubricOntoTask(assessment, savedLineItem);
         recalculateAssessmentForCourseEnrollments(courseUuid, assessment.getUuid());
         return lineItemDto(savedLineItem);
     }
@@ -216,6 +217,7 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         } else {
             pruneLineItemEvidence(assessment, updatedLineItem);
         }
+        mirrorRubricOntoTask(assessment, updatedLineItem);
         recalculateAssessmentForCourseEnrollments(courseUuid, assessment.getUuid());
         return lineItemDto(updatedLineItem);
     }
@@ -1751,6 +1753,35 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
                 .orElse(null);
 
         return new AggregationResult(percentage, ONE_HUNDRED, percentage, latestGradedAt);
+    }
+
+    /**
+     * The task's own rubric pointer follows its gradebook setup: an assignment or quiz carries the
+     * first of the rubrics the line item marks against, so screens that read the task itself (the
+     * assignment grading panel, previews) show the rubric the course grades it with.
+     */
+    private void mirrorRubricOntoTask(CourseAssessment assessment, CourseAssessmentLineItem lineItem) {
+        List<UUID> rubrics = EffectiveRubrics.of(assessment, lineItem);
+        UUID first = rubrics.isEmpty() ? null : rubrics.getFirst();
+        if (first == null) {
+            return;
+        }
+        if (lineItem.getAssignmentUuid() != null) {
+            assignmentRepository.findByUuid(lineItem.getAssignmentUuid())
+                    .filter(assignment -> !first.equals(assignment.getRubricUuid()))
+                    .ifPresent(assignment -> {
+                        assignment.setRubricUuid(first);
+                        assignmentRepository.save(assignment);
+                    });
+        }
+        if (lineItem.getQuizUuid() != null) {
+            quizRepository.findByUuid(lineItem.getQuizUuid())
+                    .filter(quiz -> !first.equals(quiz.getRubricUuid()))
+                    .ifPresent(quiz -> {
+                        quiz.setRubricUuid(first);
+                        quizRepository.save(quiz);
+                    });
+        }
     }
 
     private void applyCreateDefaults(CourseAssessmentLineItem lineItem) {

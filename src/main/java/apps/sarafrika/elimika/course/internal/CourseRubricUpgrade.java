@@ -2,6 +2,12 @@ package apps.sarafrika.elimika.course.internal;
 
 import apps.sarafrika.elimika.course.dto.CourseRubricUpgradeDTO;
 import apps.sarafrika.elimika.course.model.AssessmentRubric;
+import apps.sarafrika.elimika.course.repository.QuizRepository;
+import apps.sarafrika.elimika.course.repository.LessonRepository;
+import apps.sarafrika.elimika.course.repository.AssignmentRepository;
+import apps.sarafrika.elimika.course.model.Quiz;
+import apps.sarafrika.elimika.course.model.Lesson;
+import apps.sarafrika.elimika.course.model.Assignment;
 import apps.sarafrika.elimika.course.model.CourseAssessment;
 import apps.sarafrika.elimika.course.model.CourseAssessmentLineItem;
 import apps.sarafrika.elimika.course.model.CourseAssessmentLineItemCriterion;
@@ -47,6 +53,9 @@ public class CourseRubricUpgrade {
     private final CourseAssessmentLineItemCriterionRepository criterionRepository;
     private final CourseAssessmentLineItemEvidenceRepository evidenceRepository;
     private final CourseRubricAssociationRepository associationRepository;
+    private final LessonRepository lessonRepository;
+    private final AssignmentRepository assignmentRepository;
+    private final QuizRepository quizRepository;
 
     public CourseRubricUpgradeDTO upgrade(UUID courseUuid, UUID rubricUuid) {
         AssessmentRubric from = rubricRepository.findByUuid(rubricUuid)
@@ -116,6 +125,23 @@ public class CourseRubricUpgrade {
                 }
             }
         }
+        int tasks = 0;
+        for (Lesson lesson : lessonRepository.findByCourseUuidOrderByLessonNumberAsc(courseUuid)) {
+            for (Assignment assignment : assignmentRepository.findByLessonUuid(lesson.getUuid())) {
+                if (from.getUuid().equals(assignment.getRubricUuid())) {
+                    assignment.setRubricUuid(to.getUuid());
+                    assignmentRepository.save(assignment);
+                    tasks++;
+                }
+            }
+            for (Quiz quiz : quizRepository.findByLessonUuid(lesson.getUuid())) {
+                if (from.getUuid().equals(quiz.getRubricUuid())) {
+                    quiz.setRubricUuid(to.getUuid());
+                    quizRepository.save(quiz);
+                    tasks++;
+                }
+            }
+        }
         for (CourseRubricAssociation association : associationRepository.findByCourseUuid(courseUuid)) {
             if (from.getUuid().equals(association.getRubricUuid())) {
                 association.setRubricUuid(to.getUuid());
@@ -123,7 +149,7 @@ public class CourseRubricUpgrade {
             }
         }
         return new CourseRubricUpgradeDTO(courseUuid, from.getUuid(), RubricVersions.versionOf(from), to.getUuid(),
-                RubricVersions.versionOf(to), competencies, components, lineItems, criteriaRows, evidenceRows, dropped);
+                RubricVersions.versionOf(to), competencies, components, lineItems, tasks, criteriaRows, evidenceRows, dropped);
     }
 
     /** Replaces one uuid in a list in place, keeping order and dropping a duplicate of the target. */
