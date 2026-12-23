@@ -43,6 +43,7 @@ public class CertificateServiceImpl implements CertificateService {
     private final ProgramEnrollmentRepository programEnrollmentRepository;
     private final CourseInfoService courseInfoService;
     private final ApplicationEventPublisher eventPublisher;
+    private final apps.sarafrika.elimika.course.internal.CourseAssessmentPolicies assessmentPolicies;
 
     private static final String CERTIFICATE_NOT_FOUND_TEMPLATE = "Certificate with ID %s not found";
     private static final SecureRandom CERTIFICATE_NUMBER_RANDOM = new SecureRandom();
@@ -213,8 +214,9 @@ public class CertificateServiceImpl implements CertificateService {
 
     @Transactional(readOnly = true)
     public boolean isEligibleForCourseCertificate(UUID studentUuid, UUID courseUuid) {
-        // Check if student completed the course with passing grade
-        return courseEnrollmentRepository.existsByStudentUuidAndCourseUuidAndStatus(
+        // Completed the course with a passing result, and the course's policy gives a certificate.
+        return assessmentPolicies.certificateEnabled(courseUuid)
+                && courseEnrollmentRepository.existsByStudentUuidAndCourseUuidAndStatus(
                 studentUuid, courseUuid, EnrollmentStatus.COMPLETED);
     }
 

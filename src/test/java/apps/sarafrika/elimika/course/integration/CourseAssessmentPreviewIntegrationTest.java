@@ -71,6 +71,9 @@ import org.springframework.test.context.DynamicPropertySource;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import apps.sarafrika.elimika.course.util.enums.SimulationScenario;
+import apps.sarafrika.elimika.course.util.enums.AllExcusedRule;
+import apps.sarafrika.elimika.course.util.enums.MissingWorkRule;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -210,34 +213,43 @@ class CourseAssessmentPreviewIntegrationTest {
     @DisplayName("the simulation applies the grade, the gates and the competency rules to an imagined learner")
     void simulationAppliesRules() {
         Plain p = plain();
-        CourseAssessmentSimulationDTO.Result pass = preview.simulate(p.course().getUuid(),
-                new CourseAssessmentSimulationDTO.Request(new BigDecimal("80"), Map.of(), null));
+        CourseAssessmentSimulationDTO.Result pass = preview.simulate(p.course().getUuid(), custom("80", null));
         assertThat(pass.finalGrade()).isEqualByComparingTo("80.00");
         assertThat(pass.result()).isEqualTo(CourseResultStatus.PASSED);
+        assertThat(pass.outcome()).isEqualTo("pass");
+        assertThat(pass.headline()).isEqualTo("Every requirement is met");
 
         policy(p, policy -> policy.setMinimumAttendancePercentage(new BigDecimal("75.00")));
-        CourseAssessmentSimulationDTO.Result lowAttendance = preview.simulate(p.course().getUuid(),
-                new CourseAssessmentSimulationDTO.Request(new BigDecimal("80"), Map.of(), new BigDecimal("50")));
+        CourseAssessmentSimulationDTO.Result lowAttendance = preview.simulate(p.course().getUuid(), custom("80", "50"));
         assertThat(lowAttendance.result()).isEqualTo(CourseResultStatus.FAILED);
-        assertThat(lowAttendance.reasons()).anySatisfy(reason -> assertThat(reason).contains("Attendance 50%"));
+        assertThat(lowAttendance.outcome()).isEqualTo("mandatory_fail");
+        assertThat(lowAttendance.reasons()).anySatisfy(reason -> {
+            assertThat(reason.code()).isEqualTo("ATTENDANCE_BELOW");
+            assertThat(reason.text()).contains("Attendance 50%");
+            assertThat(reason.fix()).isNotBlank();
+        });
 
         p.task().setMandatoryPass(true);
         p.task().setPassMarkPercentage(new BigDecimal("85.00"));
         lineItemRepository.saveAndFlush(p.task());
-        CourseAssessmentSimulationDTO.Result blocked = preview.simulate(p.course().getUuid(),
-                new CourseAssessmentSimulationDTO.Request(new BigDecimal("80"), Map.of(), new BigDecimal("100")));
+        CourseAssessmentSimulationDTO.Result blocked = preview.simulate(p.course().getUuid(), custom("80", "100"));
         assertThat(blocked.result()).isEqualTo(CourseResultStatus.FAILED);
-        assertThat(blocked.components()).anySatisfy(c -> assertThat(c.tasks()).anySatisfy(t -> assertThat(t.belowPassMark()).isTrue()));
+        assertThat(blocked.outcome()).isEqualTo("mandatory_fail");
+        assertThat(blocked.components()).anySatisfy(c -> assertThat(c.tasks()).anySatisfy(t -> {
+            assertThat(t.belowPassMark()).isTrue();
+            assertThat(t.requirement()).isEqualTo("not_met");
+        }));
 
         policy(p, policy -> policy.setMandatoryTaskFailure(MandatoryTaskFailure.ZERO_TASK));
-        CourseAssessmentSimulationDTO.Result zeroed = preview.simulate(p.course().getUuid(),
-                new CourseAssessmentSimulationDTO.Request(new BigDecimal("80"), Map.of(), new BigDecimal("100")));
+        CourseAssessmentSimulationDTO.Result zeroed = preview.simulate(p.course().getUuid(), custom("80", "100"));
         assertThat(zeroed.finalGrade()).isEqualByComparingTo("10.00");      // practicals 0 × 90% + attendance 100 × 10%
         assertThat(zeroed.result()).isEqualTo(CourseResultStatus.PASSED);    // no course pass mark
         p.course().setPassMark(new BigDecimal("40.00"));
         courseRepository.saveAndFlush(p.course());
-        assertThat(preview.simulate(p.course().getUuid(), new CourseAssessmentSimulationDTO.Request(new BigDecimal("80"), Map.of(), new BigDecimal("100"))).result())
-                .isEqualTo(CourseResultStatus.FAILED);
+        CourseAssessmentSimulationDTO.Result failed = preview.simulate(p.course().getUuid(), custom("80", "100"));
+        assertThat(failed.result()).isEqualTo(CourseResultStatus.FAILED);
+        assertThat(failed.outcome()).isEqualTo("fail");
+        assertThat(failed.academicDecision()).isEqualTo("Fail");
 
         // A required competency fed by the task: the task's percentage stands for its evidence.
         p.task().setMandatoryPass(false);
@@ -245,12 +257,112 @@ class CourseAssessmentPreviewIntegrationTest {
         CourseLearningOutcome outcome = outcome(p.course(), "Play with a steady pulse");
         CourseLearningOutcomeCompetency pulse = competency(outcome, "Pulse control", "90.00", 1, false);
         save(p.course(), p.component(), p.task(), List.of(new CourseAssessmentLineItemEvidenceDTO(pulse.getUuid(), null, null, null, null, null, null, null, null, null)));
-        CourseAssessmentSimulationDTO.Result competencyShort = preview.simulate(p.course().getUuid(),
-                new CourseAssessmentSimulationDTO.Request(new BigDecimal("80"), Map.of(), new BigDecimal("100")));
+        CourseAssessmentSimulationDTO.Result competencyShort = preview.simulate(p.course().getUuid(), custom("80", "100"));
         assertThat(competencyShort.result()).isEqualTo(CourseResultStatus.FAILED);
-        assertThat(competencyShort.reasons()).anySatisfy(reason -> assertThat(reason).contains("Pulse control"));
-        assertThat(preview.simulate(p.course().getUuid(), new CourseAssessmentSimulationDTO.Request(new BigDecimal("95"), Map.of(), new BigDecimal("100"))).result())
-                .isEqualTo(CourseResultStatus.PASSED);
+        assertThat(competencyShort.outcome()).isEqualTo("completion_held");
+        assertThat(competencyShort.reasons()).anySatisfy(reason -> assertThat(reason.text()).contains("Pulse control"));
+        assertThat(competencyShort.competenciesAttained()).isZero();
+        assertThat(preview.simulate(p.course().getUuid(), custom("95", "100")).result()).isEqualTo(CourseResultStatus.PASSED);
+
+        // Precision: the policy's decimal places round the course score.
+        policy(p, policy -> policy.setDecimalPlaces(0));
+        assertThat(preview.simulate(p.course().getUuid(), custom("95", "33")).finalGrade()).isEqualByComparingTo("89.00");   // 95 × 90% + 33 × 10% = 88.8
+    }
+
+    @Test
+    @DisplayName("a named scenario stages a situation and the same rules decide it")
+    void namedScenarios() {
+        Plain p = plain();
+        p.course().setPassMark(new BigDecimal("50.00"));
+        courseRepository.saveAndFlush(p.course());
+        UUID course = p.course().getUuid();
+
+        CourseAssessmentSimulationDTO.Result perfect = preview.simulate(course, scenario(SimulationScenario.PERFECT));
+        assertThat(perfect.scenario()).isEqualTo(SimulationScenario.PERFECT);
+        assertThat(perfect.outcome()).isEqualTo("pass");
+        assertThat(perfect.finalGrade()).isEqualByComparingTo("100.00");
+
+        CourseAssessmentSimulationDTO.Result low = preview.simulate(course, scenario(SimulationScenario.LOW_RATINGS));
+        assertThat(low.outcome()).isEqualTo("fail");
+        assertThat(low.finalGrade()).isEqualByComparingTo("46.00");     // 40 × 90% + 100 × 10%
+
+        // No must-pass task, so the required task is the one left unsubmitted; the result is held.
+        CourseAssessmentSimulationDTO.Result missing = preview.simulate(course, scenario(SimulationScenario.MISSING_TASK));
+        assertThat(missing.outcome()).isEqualTo("incomplete");
+        assertThat(missing.result()).isEqualTo(CourseResultStatus.IN_PROGRESS);
+        assertThat(missing.finalGrade()).isNull();
+        assertThat(missing.scenarioNote()).contains("Recital");
+        assertThat(missing.reasons()).anySatisfy(reason -> assertThat(reason.code()).isEqualTo("MISSING_REQUIRED"));
+        assertThat(missing.components()).anySatisfy(c -> assertThat(c.requirement()).isEqualTo("held"));
+        policy(p, policy -> policy.setMissingRequiredTask(MissingWorkRule.SCORE_ZERO));
+        CourseAssessmentSimulationDTO.Result zeroed = preview.simulate(course, scenario(SimulationScenario.MISSING_TASK));
+        assertThat(zeroed.outcome()).isEqualTo("fail");
+        assertThat(zeroed.finalGrade()).isEqualByComparingTo("10.00");
+        assertThat(zeroed.components()).anySatisfy(c -> assertThat(c.tasks()).anySatisfy(t -> {
+            assertThat(t.missing()).isTrue();
+            assertThat(t.countedPercentage()).isEqualByComparingTo("0.00");
+        }));
+
+        // A retake is capped by the policy; when retakes are not allowed the failed first attempt stands.
+        policy(p, policy -> {
+            policy.setMaxAttempts(2);
+            policy.setReassessmentCapPercentage(new BigDecimal("70.00"));
+        });
+        CourseAssessmentSimulationDTO.Result retaken = preview.simulate(course, scenario(SimulationScenario.REASSESSMENT));
+        assertThat(retaken.scenarioNote()).contains("capped at 70%");
+        assertThat(retaken.components()).anySatisfy(c -> assertThat(c.tasks()).anySatisfy(t -> {
+            assertThat(t.attempt()).isEqualTo(2);
+            assertThat(t.capped()).isTrue();
+            assertThat(t.percentage()).isEqualByComparingTo("70.00");
+        }));
+        assertThat(retaken.finalGrade()).isEqualByComparingTo("73.00");
+        assertThat(retaken.outcome()).isEqualTo("pass");
+        policy(p, policy -> policy.setMaxAttempts(1));
+        CourseAssessmentSimulationDTO.Result refused = preview.simulate(course, scenario(SimulationScenario.REASSESSMENT));
+        assertThat(refused.scenarioNote()).contains("not allowed");
+        assertThat(refused.outcome()).isEqualTo("fail");
+
+        // Excused from every session: left out, or the result is held.
+        CourseAssessmentSimulationDTO.Result excused = preview.simulate(course, scenario(SimulationScenario.EXCUSED_ALL));
+        assertThat(excused.outcome()).isEqualTo("pass");
+        assertThat(excused.finalGrade()).isEqualByComparingTo("100.00");
+        assertThat(excused.components()).anySatisfy(c -> {
+            assertThat(c.attendance()).isTrue();
+            assertThat(c.requirement()).isEqualTo("left_out");
+        });
+        policy(p, policy -> policy.setAllExcused(AllExcusedRule.HOLD_INCOMPLETE));
+        CourseAssessmentSimulationDTO.Result heldExcused = preview.simulate(course, scenario(SimulationScenario.EXCUSED_ALL));
+        assertThat(heldExcused.outcome()).isEqualTo("incomplete");
+        assertThat(heldExcused.reasons()).anySatisfy(reason -> assertThat(reason.code()).isEqualTo("ALL_EXCUSED_HELD"));
+
+        // A rating below a criterion minimum: no task sets one here, so the simulation says what it staged.
+        CourseAssessmentSimulationDTO.Result gate = preview.simulate(course, scenario(SimulationScenario.MANDATORY_CRITERION));
+        assertThat(gate.scenarioNote()).contains("No task sets a criterion minimum");
+        assertThat(gate.outcome()).isEqualTo("mandatory_fail");
+        assertThat(gate.headline()).contains("is a pass, but a mandatory requirement is not met");
+        policy(p, policy -> policy.setMandatoryCriterionFailure(MandatoryTaskFailure.ZERO_TASK));
+        CourseAssessmentSimulationDTO.Result gateZero = preview.simulate(course, scenario(SimulationScenario.MANDATORY_CRITERION));
+        assertThat(gateZero.outcome()).isEqualTo("fail");
+        assertThat(gateZero.finalGrade()).isEqualByComparingTo("10.00");
+
+        // Late work: the policy's points come off the task.
+        policy(p, policy -> policy.setLatePenaltyPoints(new BigDecimal("15.00")));
+        CourseAssessmentSimulationDTO.Result late = preview.simulate(course, new CourseAssessmentSimulationDTO.Request(null, new BigDecimal("80"),
+                Map.of(), new BigDecimal("100"), null, null, List.of(p.task().getUuid()), null, null));
+        assertThat(late.components()).anySatisfy(c -> assertThat(c.tasks()).anySatisfy(t -> {
+            assertThat(t.late()).isTrue();
+            assertThat(t.percentage()).isEqualByComparingTo("65.00");
+        }));
+        assertThat(late.finalGrade()).isEqualByComparingTo("68.50");
+    }
+
+    private static CourseAssessmentSimulationDTO.Request custom(String percentage, String attendance) {
+        return new CourseAssessmentSimulationDTO.Request(null, new BigDecimal(percentage), Map.of(),
+                attendance == null ? null : new BigDecimal(attendance), null, null, null, null, null);
+    }
+
+    private static CourseAssessmentSimulationDTO.Request scenario(SimulationScenario scenario) {
+        return new CourseAssessmentSimulationDTO.Request(scenario, null, null, null, null, null, null, null, null);
     }
 
     // ----------------------------------------------------------- evidence helpers
@@ -404,7 +516,7 @@ class CourseAssessmentPreviewIntegrationTest {
         CourseAssessment component = courseAssessmentRepository.findByUuid(item.getCourseAssessmentUuid()).orElseThrow();
         gradeBookService.upsertLineItemScore(p.course().getUuid(), component.getUuid(), item.getUuid(), p.enrollment().getUuid(),
                 new CourseAssessmentLineItemScoreDTO(null, item.getUuid(), p.enrollment().getUuid(), new BigDecimal(score),
-                        new BigDecimal(max), null, null, null, null, null, null, null, null));
+                        new BigDecimal(max), null, null, null, null, null, null, null, null, null, null));
     }
 
     // ----------------------------------------------------------------- helpers

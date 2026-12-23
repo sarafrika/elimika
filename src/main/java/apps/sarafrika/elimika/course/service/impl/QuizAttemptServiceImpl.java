@@ -64,7 +64,8 @@ public class QuizAttemptServiceImpl implements QuizAttemptService {
                 null,
                 savedAttempt.getSubmittedAt(),
                 null,
-                savedAttempt.getStatus()
+                savedAttempt.getStatus(),
+                savedAttempt.getSubmittedAt()
         );
         publishQuizCompletedNotification(savedAttempt, null);
         return QuizAttemptFactory.toDTO(savedAttempt);
@@ -104,7 +105,8 @@ public class QuizAttemptServiceImpl implements QuizAttemptService {
                 null,
                 updatedAttempt.getSubmittedAt(),
                 null,
-                updatedAttempt.getStatus()
+                updatedAttempt.getStatus(),
+                updatedAttempt.getSubmittedAt()
         );
         if ((previousStatus == null || !previousStatus.isCompleted())
                 && updatedAttempt.getStatus() != null

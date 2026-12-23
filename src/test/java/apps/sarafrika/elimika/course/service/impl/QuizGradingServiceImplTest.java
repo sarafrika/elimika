@@ -100,7 +100,7 @@ class QuizGradingServiceImplTest {
         assertThat(result.percentage()).isEqualByComparingTo("100.00");
         assertThat(result.isPassed()).isTrue();
         verify(courseGradeBookService).syncQuizAttemptGrade(
-                eq(quizUuid), eq(enrollmentUuid), any(), any(), isNull(), any(), isNull(), eq(AttemptStatus.GRADED));
+                eq(quizUuid), eq(enrollmentUuid), any(), any(), isNull(), any(), isNull(), eq(AttemptStatus.GRADED), any());
     }
 
     @Test
@@ -149,7 +149,7 @@ class QuizGradingServiceImplTest {
         assertThat(result.score()).isEqualByComparingTo("1");
         assertThat(result.maxScore()).isEqualByComparingTo("3");
         verify(courseGradeBookService).syncQuizAttemptGrade(
-                eq(quizUuid), eq(enrollmentUuid), any(), any(), isNull(), any(), isNull(), eq(AttemptStatus.SUBMITTED));
+                eq(quizUuid), eq(enrollmentUuid), any(), any(), isNull(), any(), isNull(), eq(AttemptStatus.SUBMITTED), any());
     }
 
     @Test

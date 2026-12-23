@@ -38,6 +38,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Optional;
+import apps.sarafrika.elimika.course.model.CourseAssessmentPolicy;
+import apps.sarafrika.elimika.course.util.enums.AttendanceMethod;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -91,6 +93,7 @@ class ExcusedAttendanceIntegrationTest {
     @Autowired private CourseAssessmentScoreRepository assessmentScoreRepository;
     @Autowired private CourseEnrollmentRepository courseEnrollmentRepository;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private apps.sarafrika.elimika.course.repository.CourseAssessmentPolicyRepository policyRepository;
 
     private final UUID classUuid = UUID.randomUUID();
     private UUID studentUuid;
@@ -170,6 +173,45 @@ class ExcusedAttendanceIntegrationTest {
 
         mark(session, CourseAttendanceStatus.ATTENDED, 2);
         assertThat(attendancePercentage()).isEqualByComparingTo("50.00");
+    }
+
+    @Test
+    @DisplayName("a late arrival earns the policy's late credit; recorded minutes replace it")
+    void lateCreditAndMinutes() {
+        mark(UUID.randomUUID(), CourseAttendanceStatus.ATTENDED, 1, true, null, 60);
+        mark(UUID.randomUUID(), CourseAttendanceStatus.ATTENDED, 2, false, null, 60);
+        assertThat(attendancePercentage()).isEqualByComparingTo("75.00");          // (0.5 + 1) / 2
+
+        policy(policy -> policy.setLateCreditPercentage(new BigDecimal("20.00")));
+        mark(UUID.randomUUID(), CourseAttendanceStatus.ATTENDED, 3, true, null, 60);
+        assertThat(attendancePercentage()).isEqualByComparingTo("56.67");          // (0.5 + 1 + 0.2) / 3
+
+        mark(UUID.randomUUID(), CourseAttendanceStatus.ATTENDED, 4, true, 45, 60);
+        assertThat(attendancePercentage()).isEqualByComparingTo("61.25");          // (0.5 + 1 + 0.2 + 0.75) / 4
+    }
+
+    @Test
+    @DisplayName("under the minutes method a session weighs its length")
+    void minutesMethod() {
+        policy(policy -> policy.setAttendanceMethod(AttendanceMethod.MINUTES));
+        mark(UUID.randomUUID(), CourseAttendanceStatus.ATTENDED, 1, false, 60, 60);
+        mark(UUID.randomUUID(), CourseAttendanceStatus.ABSENT, 2, null, null, 30);
+        assertThat(attendancePercentage()).isEqualByComparingTo("66.67");          // 60 of 90 minutes
+
+        mark(UUID.randomUUID(), CourseAttendanceStatus.ATTENDED, 3, false, 15, 30);
+        assertThat(attendancePercentage()).isEqualByComparingTo("62.50");          // 75 of 120 minutes
+    }
+
+    private void policy(java.util.function.Consumer<CourseAssessmentPolicy> edit) {
+        CourseAssessmentPolicy policy = policyRepository.findByCourseUuid(attendance.getCourseUuid()).orElseGet(CourseAssessmentPolicy::new);
+        policy.setCourseUuid(attendance.getCourseUuid());
+        edit.accept(policy);
+        policyRepository.saveAndFlush(policy);
+    }
+
+    private void mark(UUID session, CourseAttendanceStatus status, int number, Boolean late, Integer minutes, Integer sessionMinutes) {
+        gradeBookService.syncAttendanceMark(session, classUuid, studentUuid, "Violin " + number,
+                LocalDateTime.now(), status, number, null, late, minutes, sessionMinutes);
     }
 
     private void mark(UUID session, CourseAttendanceStatus status, int number) {

@@ -173,6 +173,10 @@ public interface TimetableService {
     /** Marks a seat ATTENDED, ABSENT or EXCUSED; excused sessions are left out of attendance. */
     void markAttendance(UUID enrollmentUuid, EnrollmentStatus status, InstrumentCondition instrumentCondition, String comment);
 
+    /** As above, noting a late arrival and the minutes attended; the course's attendance policy credits them. */
+    void markAttendance(UUID enrollmentUuid, EnrollmentStatus status, InstrumentCondition instrumentCondition, String comment,
+                        Boolean late, Integer minutesAttended);
+
     /** What was taught in a session: its recorded topic, remarks and duration. */
     SessionRecordDTO getSessionRecord(UUID instanceUuid);
 

@@ -41,6 +41,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import apps.sarafrika.elimika.course.util.enums.AllExcusedRule;
+import apps.sarafrika.elimika.course.util.enums.MissingWorkRule;
+import apps.sarafrika.elimika.course.util.enums.OptionalWorkRule;
+import apps.sarafrika.elimika.course.util.enums.SimulationScenario;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -196,6 +200,12 @@ public class CourseAssessmentPreview {
         if (effective.passMarkPercentage() == null) {
             issues.add(warning("NO_PASS_MARK", "The course has no pass mark: any graded result passes", "policy", courseUuid, POLICY));
         }
+        if (effective.penalisesLateWork() && loaded.itemsByUuid.values().stream().noneMatch(item -> item.getDueAt() != null)) {
+            issues.add(warning("LATE_PENALTY_NO_DUE_DATES", "The policy deducts " + plain(effective.latePenaltyPoints()) + " points for late work but no task has a due date", "policy", courseUuid, POLICY));
+        }
+        if (Boolean.FALSE.equals(policy.certificateEnabled())) {
+            issues.add(note("CERTIFICATE_DISABLED", "Learners get their result and competencies but no certificate", "policy", courseUuid, POLICY));
+        }
 
         // Lessons without a task.
         for (Lesson lesson : loaded.lessons) {
@@ -308,112 +318,396 @@ public class CourseAssessmentPreview {
 
     // --------------------------------------------------------------- simulation
 
+    /** The inputs a run works on, after a scenario (if any) has filled them in. */
+    private record Inputs(SimulationScenario scenario, String note, BigDecimal fallback, Map<UUID, BigDecimal> overrides,
+                          BigDecimal attendancePct, boolean attendanceExcused, Set<UUID> missing, Set<UUID> late,
+                          Set<UUID> gateFailed, Map<UUID, Integer> attempts) {
+    }
+
     public CourseAssessmentSimulationDTO.Result simulate(UUID courseUuid, CourseAssessmentSimulationDTO.Request request) {
         Loaded loaded = load(courseUuid);
-        var policy = policies.effective(courseUuid);
-        BigDecimal fallback = request == null || request.defaultPercentage() == null ? ONE_HUNDRED : request.defaultPercentage();
-        Map<UUID, BigDecimal> overrides = request == null || request.taskPercentages() == null ? Map.of() : request.taskPercentages();
-        BigDecimal attendancePct = request == null || request.attendancePercentage() == null ? fallback : request.attendancePercentage();
-        List<String> reasons = new ArrayList<>();
+        CourseAssessmentPolicies.Effective policy = policies.effective(courseUuid);
+        Inputs in = inputs(request, loaded, policy);
+        List<CourseAssessmentSimulationDTO.Reason> reasons = new ArrayList<>();
 
-        Map<UUID, BigDecimal> taskPct = new HashMap<>();
-        boolean anyMustPassFailed = false;
-        List<CourseAssessmentSimulationDTO.Component> components = new ArrayList<>();
-        BigDecimal weightedTotal = BigDecimal.ZERO;
-        BigDecimal weightApplied = BigDecimal.ZERO;
+        Map<UUID, BigDecimal> evidencePct = new HashMap<>();     // what the competencies see: the task's own percentage
+        boolean incomplete = false;
+        boolean mandatoryFail = false;
         BigDecimal attendanceResult = null;
+        record Row(CourseAssessment assessment, BigDecimal percentage, boolean leftOut, boolean held,
+                   List<CourseAssessmentSimulationDTO.Task> tasks) {
+        }
+        List<Row> rows = new ArrayList<>();
         for (CourseAssessment assessment : loaded.assessments) {
             boolean attendance = Boolean.TRUE.equals(assessment.getSyncClassAttendance());
             List<CourseAssessmentLineItem> items = loaded.itemsByAssessment.getOrDefault(assessment.getUuid(), List.of());
             List<CourseAssessmentSimulationDTO.Task> tasks = new ArrayList<>();
-            BigDecimal percentage;
+            BigDecimal percentage = null;
+            boolean leftOut = false;
+            boolean held = false;
             if (attendance) {
-                percentage = attendancePct.setScale(2, RoundingMode.HALF_UP);
-                attendanceResult = percentage;
-            } else if (items.isEmpty()) {
-                percentage = null;
-            } else {
-                BigDecimal scoreSum = BigDecimal.ZERO;
-                BigDecimal maxSum = BigDecimal.ZERO;
-                BigDecimal wSum = BigDecimal.ZERO;
-                BigDecimal wTotal = BigDecimal.ZERO;
-                for (CourseAssessmentLineItem item : items) {
-                    BigDecimal pct = overrides.getOrDefault(item.getUuid(), fallback).setScale(2, RoundingMode.HALF_UP);
-                    taskPct.put(item.getUuid(), pct);
-                    BigDecimal passMark = policy.taskPassMark(item.getPassMarkPercentage());
-                    boolean below = Boolean.TRUE.equals(item.getMandatoryPass()) && passMark != null && pct.compareTo(passMark) < 0;
-                    anyMustPassFailed |= below;
-                    BigDecimal counted = below && policy.mandatoryTaskFailure() == MandatoryTaskFailure.ZERO_TASK ? BigDecimal.ZERO.setScale(2) : pct;
-                    if (below) {
-                        reasons.add("\"" + item.getTitle() + "\" scored " + plain(pct) + "% against a pass mark of " + plain(passMark) + "%"
-                                + (policy.mandatoryTaskFailure() == MandatoryTaskFailure.ZERO_TASK ? ": counted as zero" : ": blocks the course result"));
+                if (in.attendanceExcused) {
+                    if (policy.allExcused() == AllExcusedRule.HOLD_INCOMPLETE) {
+                        held = true;
+                        reasons.add(reason("ALL_EXCUSED_HELD", "The learner was excused from every session, and the policy holds the result",
+                                "Record attendance for a session, or set the policy to leave attendance out.", "attendance", assessment.getUuid()));
+                    } else {
+                        leftOut = true;
                     }
-                    tasks.add(new CourseAssessmentSimulationDTO.Task(item.getUuid(), item.getTitle(), pct, counted, below));
-                    BigDecimal max = item.getMaxScore() == null || item.getMaxScore().signum() <= 0 ? ONE_HUNDRED : item.getMaxScore();
+                } else {
+                    percentage = in.attendancePct.setScale(2, RoundingMode.HALF_UP);
+                    attendanceResult = percentage;
+                }
+            } else if (!items.isEmpty()) {
+                MissingWorkRule missingRule = policy.missingWorkFor(assessment);
+                OptionalWorkRule optionalRule = policy.optionalWorkFor(assessment);
+                boolean weighted = assessment.getAggregationStrategy() == CourseAssessmentAggregationStrategy.WEIGHTED_AVERAGE;
+                boolean equal = assessment.getAggregationStrategy() == CourseAssessmentAggregationStrategy.EQUAL;
+                BigDecimal scoreSum = BigDecimal.ZERO, maxSum = BigDecimal.ZERO, wSum = BigDecimal.ZERO, wTotal = BigDecimal.ZERO, eqSum = BigDecimal.ZERO;
+                int eqCount = 0;
+                boolean blocked = false;
+                for (CourseAssessmentLineItem item : items) {
+                    boolean mustPass = Boolean.TRUE.equals(item.getMandatoryPass());
+                    BigDecimal passMark = policy.taskPassMark(item.getPassMarkPercentage());
+                    int attempt = Math.max(1, in.attempts.getOrDefault(item.getUuid(), 1));
+                    if (item.isFormativeTask()) {
+                        tasks.add(new CourseAssessmentSimulationDTO.Task(item.getUuid(), item.getTitle(), true, item.isRequiredTask(), mustPass, passMark,
+                                attempt, false, false, false, false, in.overrides.getOrDefault(item.getUuid(), in.fallback), null, false, "practice"));
+                        continue;
+                    }
+                    if (in.missing.contains(item.getUuid())) {
+                        BigDecimal counted = null;
+                        String requirement;
+                        if (item.isRequiredTask()) {
+                            if (mustPass || missingRule == MissingWorkRule.HOLD_INCOMPLETE) {
+                                blocked = true;
+                                requirement = "incomplete";
+                                reasons.add(reason("MISSING_REQUIRED", "\"" + item.getTitle() + "\" has no approved attempt",
+                                        "Submit this assessment.", "task", item.getUuid()));
+                            } else {
+                                counted = BigDecimal.ZERO.setScale(2);
+                                requirement = "not_met";
+                                reasons.add(reason("MISSING_ZERO", "\"" + item.getTitle() + "\" has no approved attempt and counts as zero",
+                                        "Submit this assessment.", "task", item.getUuid()));
+                            }
+                        } else if (optionalRule == OptionalWorkRule.SCORE_ZERO) {
+                            counted = BigDecimal.ZERO.setScale(2);
+                            requirement = "not_met";
+                        } else {
+                            requirement = "left_out";
+                        }
+                        tasks.add(new CourseAssessmentSimulationDTO.Task(item.getUuid(), item.getTitle(), false, item.isRequiredTask(), mustPass, passMark,
+                                attempt, true, false, false, false, null, counted, false, requirement));
+                        if (counted != null) {
+                            BigDecimal max = maxOf(item);
+                            scoreSum = scoreSum.add(BigDecimal.ZERO);
+                            maxSum = maxSum.add(max);
+                            wTotal = wTotal.add(nz(item.getWeightPercentage()));
+                            eqCount++;
+                        }
+                        continue;
+                    }
+                    BigDecimal pct = in.overrides.getOrDefault(item.getUuid(), in.fallback).setScale(2, RoundingMode.HALF_UP);
+                    boolean capped = false;
+                    if (attempt > 1 && policy.capsReassessments() && pct.compareTo(policy.reassessmentCapPercentage()) > 0) {
+                        pct = policy.reassessmentCapPercentage().setScale(2, RoundingMode.HALF_UP);
+                        capped = true;
+                    }
+                    boolean late = in.late.contains(item.getUuid()) && policy.penalisesLateWork();
+                    if (late) {
+                        pct = pct.subtract(policy.latePenaltyPoints()).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+                    }
+                    evidencePct.put(item.getUuid(), pct);
+                    boolean gateFailed = in.gateFailed.contains(item.getUuid());
+                    boolean below = mustPass && passMark != null && pct.compareTo(passMark) < 0;
+                    BigDecimal counted = pct;
+                    if (below) {
+                        if (policy.mandatoryTaskFailure() == MandatoryTaskFailure.ZERO_TASK) {
+                            counted = BigDecimal.ZERO.setScale(2);
+                            reasons.add(reason("MUST_PASS_ZERO", "\"" + item.getTitle() + "\" scored " + plain(pct) + "% against a pass mark of "
+                                    + plain(passMark) + "% and counts as zero", "Retake \"" + item.getTitle() + "\".", "task", item.getUuid()));
+                        } else {
+                            mandatoryFail = true;
+                            reasons.add(reason("MUST_PASS_BELOW", "\"" + item.getTitle() + "\" scored " + plain(pct) + "%. This must-pass task needs "
+                                    + plain(passMark) + "%", "Retake \"" + item.getTitle() + "\".", "task", item.getUuid()));
+                        }
+                    }
+                    if (gateFailed) {
+                        if (policy.mandatoryCriterionFailure() == MandatoryTaskFailure.ZERO_TASK && !mustPass) {
+                            counted = BigDecimal.ZERO.setScale(2);
+                            reasons.add(reason("CRITERION_ZERO", "A rating in \"" + item.getTitle() + "\" fell below a criterion minimum, so the task counts as zero",
+                                    "Retake \"" + item.getTitle() + "\" and reach the minimum rating.", "task", item.getUuid()));
+                        } else {
+                            mandatoryFail = true;
+                            reasons.add(reason("CRITERION_BELOW", "A rating in \"" + item.getTitle() + "\" fell below a criterion minimum",
+                                    "Retake \"" + item.getTitle() + "\" and reach the minimum rating.", "task", item.getUuid()));
+                        }
+                    }
+                    tasks.add(new CourseAssessmentSimulationDTO.Task(item.getUuid(), item.getTitle(), false, item.isRequiredTask(), mustPass, passMark,
+                            attempt, false, late, capped, gateFailed, pct, counted, below, below || gateFailed ? "not_met" : "met"));
+                    BigDecimal max = maxOf(item);
                     scoreSum = scoreSum.add(max.multiply(counted).divide(ONE_HUNDRED, 4, RoundingMode.HALF_UP));
                     maxSum = maxSum.add(max);
                     BigDecimal w = nz(item.getWeightPercentage());
                     wSum = wSum.add(counted.multiply(w));
                     wTotal = wTotal.add(w);
+                    eqSum = eqSum.add(counted);
+                    eqCount++;
                 }
-                percentage = assessment.getAggregationStrategy() == CourseAssessmentAggregationStrategy.WEIGHTED_AVERAGE
-                        ? (wTotal.signum() == 0 ? null : wSum.divide(wTotal, 2, RoundingMode.HALF_UP))
-                        : (maxSum.signum() == 0 ? null : scoreSum.multiply(ONE_HUNDRED).divide(maxSum, 2, RoundingMode.HALF_UP));
+                if (blocked) {
+                    held = true;
+                } else if (weighted) {
+                    percentage = wTotal.signum() == 0 ? null : wSum.divide(wTotal, 2, RoundingMode.HALF_UP);
+                } else if (equal) {
+                    percentage = eqCount == 0 ? null : eqSum.divide(BigDecimal.valueOf(eqCount), 2, RoundingMode.HALF_UP);
+                } else {
+                    percentage = maxSum.signum() == 0 ? null : scoreSum.multiply(ONE_HUNDRED).divide(maxSum, 2, RoundingMode.HALF_UP);
+                }
+                if (!held && percentage == null) {
+                    leftOut = true;       // nothing counted: every task optional and left out
+                }
+                BigDecimal componentMark = policy.componentPassMark(assessment.getPassMarkPercentage());
+                if (Boolean.TRUE.equals(assessment.getMustPass()) && componentMark != null && percentage != null && percentage.compareTo(componentMark) < 0) {
+                    mandatoryFail = true;
+                    reasons.add(reason("COMPONENT_BELOW", "\"" + assessment.getTitle() + "\" scored " + plain(percentage) + "%. This component needs "
+                            + plain(componentMark) + "%", "Improve the tasks in \"" + assessment.getTitle() + "\".", "component", assessment.getUuid()));
+                }
+            } else {
+                leftOut = true;
             }
-            components.add(new CourseAssessmentSimulationDTO.Component(assessment.getUuid(), assessment.getTitle(), assessment.getWeightPercentage(), percentage, tasks));
-            BigDecimal weight = nz(assessment.getWeightPercentage());
-            if (percentage != null && weight.signum() > 0) {
-                weightedTotal = weightedTotal.add(percentage.multiply(weight));
+            incomplete |= held;
+            rows.add(new Row(assessment, percentage, leftOut, held, tasks));
+        }
+
+        // The course score: the weighted mean of the components that have one.
+        BigDecimal weightedTotal = BigDecimal.ZERO, weightApplied = BigDecimal.ZERO;
+        for (Row row : rows) {
+            BigDecimal weight = nz(row.assessment().getWeightPercentage());
+            if (row.percentage() != null && weight.signum() > 0) {
+                weightedTotal = weightedTotal.add(row.percentage().multiply(weight));
                 weightApplied = weightApplied.add(weight);
             }
         }
-        BigDecimal finalGrade = weightApplied.signum() == 0 ? null : weightedTotal.divide(weightApplied, 2, RoundingMode.HALF_UP);
-
-        CourseResultStatus result;
-        if (finalGrade == null) {
-            result = CourseResultStatus.IN_PROGRESS;
-            reasons.add("Nothing to grade: no component has a task");
-        } else if (policy.passMarkPercentage() != null && finalGrade.compareTo(policy.passMarkPercentage()) < 0) {
-            result = CourseResultStatus.FAILED;
-            reasons.add("Final grade " + plain(finalGrade) + "% is below the pass mark of " + plain(policy.passMarkPercentage()) + "%");
-        } else if (policy.minimumAttendancePercentage() != null && attendanceResult != null && attendanceResult.compareTo(policy.minimumAttendancePercentage()) < 0) {
-            result = CourseResultStatus.FAILED;
-            reasons.add("Attendance " + plain(attendanceResult) + "% is below the minimum of " + plain(policy.minimumAttendancePercentage()) + "%");
-        } else if (anyMustPassFailed && policy.mandatoryTaskFailure() == MandatoryTaskFailure.BLOCK_COMPLETION) {
-            result = CourseResultStatus.FAILED;
-        } else {
-            result = CourseResultStatus.PASSED;
+        BigDecimal finalGrade = incomplete || weightApplied.signum() == 0 ? null
+                : policy.round(weightedTotal.divide(weightApplied, 4, RoundingMode.HALF_UP));
+        List<CourseAssessmentSimulationDTO.Component> components = new ArrayList<>();
+        for (Row row : rows) {
+            CourseAssessment a = row.assessment();
+            BigDecimal weight = nz(a.getWeightPercentage());
+            BigDecimal contribution = row.percentage() == null || weightApplied.signum() == 0 ? null
+                    : row.percentage().multiply(weight).divide(weightApplied, 2, RoundingMode.HALF_UP);
+            boolean tasksMet = row.tasks().stream().noneMatch(t -> "not_met".equals(t.requirement()) && (t.mustPass() || t.gateFailed()));
+            BigDecimal componentMark = policy.componentPassMark(a.getPassMarkPercentage());
+            boolean componentMet = !Boolean.TRUE.equals(a.getMustPass()) || componentMark == null || row.percentage() == null
+                    || row.percentage().compareTo(componentMark) >= 0;
+            String requirement = row.held() ? "held" : row.leftOut() ? "left_out" : tasksMet && componentMet ? "met" : "not_met";
+            components.add(new CourseAssessmentSimulationDTO.Component(a.getUuid(), a.getTitle(), a.getWeightPercentage(), a.getAggregationStrategy(),
+                    Boolean.TRUE.equals(a.getSyncClassAttendance()), Boolean.TRUE.equals(a.getMustPass()), a.getPassMarkPercentage(),
+                    row.percentage(), contribution, requirement, row.tasks()));
+        }
+        if (policy.minimumAttendancePercentage() != null && attendanceResult != null && attendanceResult.compareTo(policy.minimumAttendancePercentage()) < 0) {
+            mandatoryFail = true;
+            reasons.add(reason("ATTENDANCE_BELOW", "Attendance " + plain(attendanceResult) + "% is below the minimum of " + plain(policy.minimumAttendancePercentage()) + "%",
+                    "Attend the remaining sessions.", "attendance", courseUuid));
         }
 
-        // Competencies: a task's percentage stands for every criterion rating on it.
+        // Competencies: a task's percentage stands for every criterion rating on it; a missing task gives no evidence.
         List<CourseCompetencyAttainmentDTO> competencies = new ArrayList<>();
         LocalDateTime now = LocalDateTime.now();
         for (CourseLearningOutcomeCompetency competency : loaded.competencies) {
             List<CourseCompetencyAttainmentDTO.Evidence> pieces = new ArrayList<>();
             for (CourseAssessmentLineItemEvidence row : loaded.evidenceByCompetency.getOrDefault(competency.getUuid(), List.of())) {
                 CourseAssessmentLineItem item = loaded.itemsByUuid.get(row.getLineItemUuid());
-                if (item == null) {
+                if (item == null || item.isFormativeTask()) {
                     continue;
                 }
                 pieces.add(new CourseCompetencyAttainmentDTO.Evidence(item.getUuid(), item.getTitle(), row.getRubricUuid(), row.getCriteriaUuid(),
                         null, row.getEvidenceWeight(), Boolean.TRUE.equals(row.getCountsAsFinal()) || Boolean.TRUE.equals(item.getFinalAssessment()),
-                        row.getRequired(), row.getMinimumPercentage(), taskPct.get(item.getUuid()), now));
+                        row.getRequired(), row.getMinimumPercentage(), evidencePct.get(item.getUuid()), now));
             }
             competencies.add(CompetencyAttainmentService.decide(CompetencyAttainmentService.outcomesOf(loaded.outcomes, competency), competency, pieces));
         }
-        if (result == CourseResultStatus.PASSED) {
-            List<String> unattained = competencies.stream()
-                    .filter(c -> Boolean.TRUE.equals(c.requiredForCompletion()) && c.status() == CompetencyAttainmentStatus.NOT_ATTAINED)
-                    .map(CourseCompetencyAttainmentDTO::competencyName).toList();
-            if (!unattained.isEmpty()) {
-                result = CourseResultStatus.FAILED;
-                reasons.add("Required competencies not attained: " + String.join(", ", unattained));
+        // As in the engine: a required competency the evidence judged not attained holds completion; one the evidence
+        // cannot judge yet (nothing mapped, too few tasks) is a configuration gap the preview reports, not a learner failure.
+        List<CourseCompetencyAttainmentDTO> unattained = competencies.stream()
+                .filter(c -> Boolean.TRUE.equals(c.requiredForCompletion()) && c.status() == CompetencyAttainmentStatus.NOT_ATTAINED).toList();
+        for (CourseCompetencyAttainmentDTO c : unattained) {
+            reasons.add(reason("COMPETENCY_NOT_ATTAINED", "\"" + c.competencyName() + "\" is not attained"
+                    + (c.scorePercentage() == null ? "" : ": " + plain(c.scorePercentage()) + "% against a threshold of " + plain(c.attainmentThresholdPercentage()) + "%, "
+                    + c.qualifyingTasks() + " of " + c.minimumQualifyingTasks() + " qualifying tasks"),
+                    "Build evidence in the tasks linked to this competency.", "competency", c.competencyUuid()));
+        }
+        int attained = (int) competencies.stream().filter(c -> c.status() == CompetencyAttainmentStatus.ATTAINED).count();
+
+        // The decision, in the order the engine applies it.
+        BigDecimal passMark = policy.passMarkPercentage();
+        boolean academicFail = finalGrade != null && passMark != null && finalGrade.compareTo(passMark) < 0;
+        String academic = finalGrade == null ? "Incomplete" : academicFail ? "Fail" : "Pass";
+        if (academicFail) {
+            reasons.add(reason("GRADE_BELOW", "The course score is " + plain(finalGrade) + "%; the pass mark is " + plain(passMark) + "%",
+                    "Improve the lowest-scoring component.", "course", courseUuid));
+        }
+        String outcome = incomplete ? "incomplete" : mandatoryFail ? "mandatory_fail" : academicFail ? "fail" : !unattained.isEmpty() ? "completion_held" : "pass";
+        CourseResultStatus result = switch (outcome) {
+            case "incomplete" -> CourseResultStatus.IN_PROGRESS;
+            case "pass" -> CourseResultStatus.PASSED;
+            default -> CourseResultStatus.FAILED;
+        };
+        String headline = switch (outcome) {
+            case "pass" -> "Every requirement is met";
+            case "mandatory_fail" -> "Pass".equals(academic) && finalGrade != null
+                    ? "The score of " + plain(finalGrade) + "% is a pass, but a mandatory requirement is not met"
+                    : "A mandatory requirement is not met";
+            case "completion_held" -> "The score of " + plain(finalGrade) + "% is a pass, but completion is held";
+            case "fail" -> "The course score is below the pass mark";
+            default -> "Some required work is not finished yet";
+        };
+        if (reasons.isEmpty()) {
+            reasons.add(reason("PASSED", "Final grade " + plain(finalGrade) + "%" + (passMark == null ? "" : " meets the pass mark of " + plain(passMark) + "%"),
+                    "Nothing is outstanding.", "course", courseUuid));
+        }
+        return new CourseAssessmentSimulationDTO.Result(in.scenario, in.note, headline, outcome, result, finalGrade, passMark, academic,
+                attained, competencies.size(), components, reasons, competencies);
+    }
+
+    /** Fills the inputs from a named scenario, then lets anything sent alongside it override. */
+    private Inputs inputs(CourseAssessmentSimulationDTO.Request request, Loaded loaded, CourseAssessmentPolicies.Effective policy) {
+        SimulationScenario scenario = request == null ? null : request.scenario();
+        BigDecimal fallback = ONE_HUNDRED;
+        Map<UUID, BigDecimal> overrides = new HashMap<>();
+        BigDecimal attendancePct = null;
+        boolean attendanceExcused = false;
+        Set<UUID> missing = new HashSet<>(), late = new HashSet<>(), gateFailed = new HashSet<>();
+        Map<UUID, Integer> attempts = new HashMap<>();
+        String note = null;
+
+        List<CourseAssessmentLineItem> graded = loaded.assessments.stream()
+                .filter(a -> !Boolean.TRUE.equals(a.getSyncClassAttendance()))
+                .flatMap(a -> loaded.itemsByAssessment.getOrDefault(a.getUuid(), List.of()).stream())
+                .filter(item -> !item.isFormativeTask()).toList();
+        CourseAssessmentLineItem mustPass = graded.stream().filter(i -> Boolean.TRUE.equals(i.getMandatoryPass())).findFirst().orElse(null);
+        CourseAssessmentLineItem last = graded.isEmpty() ? null : graded.getLast();
+        if (scenario != null) {
+            switch (scenario) {
+                case PERFECT -> { }
+                case LOW_RATINGS -> fallback = new BigDecimal("40.00");
+                case MANDATORY_CRITERION -> {
+                    CourseAssessmentLineItem withMinimum = graded.stream()
+                            .filter(i -> loaded.criteriaByItem.getOrDefault(i.getUuid(), List.of()).stream().anyMatch(c -> c.getMinimumLevelOrder() != null))
+                            .findFirst().orElse(null);
+                    CourseAssessmentLineItem target = withMinimum != null ? withMinimum : mustPass != null ? mustPass : last;
+                    if (target != null) {
+                        gateFailed.add(target.getUuid());
+                        if (withMinimum == null) {
+                            note = "No task sets a criterion minimum, so the simulation treated a rating in \"" + target.getTitle() + "\" as below one.";
+                        }
+                    } else {
+                        note = "The course has no graded task to stage this on.";
+                    }
+                }
+                case MISSING_TASK -> {
+                    CourseAssessmentLineItem target = mustPass != null ? mustPass
+                            : graded.stream().filter(CourseAssessmentLineItem::isRequiredTask).reduce((a, b) -> b).orElse(last);
+                    if (target != null) {
+                        missing.add(target.getUuid());
+                        if (mustPass == null) {
+                            note = "No task is a must-pass task, so the simulation left required task \"" + target.getTitle() + "\" unsubmitted.";
+                        }
+                    } else {
+                        note = "The course has no graded task to leave out.";
+                    }
+                }
+                case COMPETENCY_SHORT -> {
+                    CourseLearningOutcomeCompetency target = loaded.competencies.stream()
+                            .filter(c -> Boolean.TRUE.equals(c.getRequiredForCompletion())).findFirst()
+                            .orElse(loaded.competencies.isEmpty() ? null : loaded.competencies.getFirst());
+                    if (target == null) {
+                        note = "The course has no competency to stage this on.";
+                    } else {
+                        List<UUID> feeders = loaded.evidenceByCompetency.getOrDefault(target.getUuid(), List.of()).stream()
+                                .map(CourseAssessmentLineItemEvidence::getLineItemUuid).distinct()
+                                .filter(uuid -> loaded.itemsByUuid.containsKey(uuid) && !Boolean.TRUE.equals(loaded.itemsByUuid.get(uuid).getMandatoryPass()))
+                                .toList();
+                        feeders.forEach(uuid -> overrides.put(uuid, new BigDecimal("40.00")));
+                        if (feeders.isEmpty()) {
+                            note = "Every task feeding \"" + target.getName() + "\" is a must-pass task, so nothing was lowered.";
+                        } else if (!Boolean.TRUE.equals(target.getRequiredForCompletion())) {
+                            note = "No competency is required to pass, so \"" + target.getName() + "\" was used; completion is not held by it.";
+                        }
+                    }
+                }
+                case EXCUSED_ALL -> {
+                    attendanceExcused = true;
+                    if (loaded.assessments.stream().noneMatch(a -> Boolean.TRUE.equals(a.getSyncClassAttendance()))) {
+                        note = "The course has no attendance component, so being excused changes nothing.";
+                    }
+                }
+                case REJECTED -> {
+                    if (last != null) {
+                        missing.add(last.getUuid());
+                    } else {
+                        note = "The course has no graded task whose attempt could be rejected.";
+                    }
+                }
+                case REASSESSMENT -> {
+                    CourseAssessmentLineItem target = mustPass != null ? mustPass : graded.isEmpty() ? null : graded.getFirst();
+                    if (target == null) {
+                        note = "The course has no graded task to retake.";
+                    } else {
+                        CourseAssessment component = loaded.assessments.stream().filter(a -> a.getUuid().equals(target.getCourseAssessmentUuid())).findFirst().orElse(null);
+                        boolean allowed = !Boolean.FALSE.equals(target.getAllowReassessment())
+                                && (component == null || !Boolean.FALSE.equals(component.getAllowReassessment()))
+                                && (policy.maxAttempts() == null || policy.maxAttempts() >= 2);
+                        if (allowed) {
+                            attempts.put(target.getUuid(), 2);
+                            note = "\"" + target.getTitle() + "\" was failed at 40% and retaken at 100%"
+                                    + (policy.capsReassessments() ? ", capped at " + plain(policy.reassessmentCapPercentage()) + "% by the policy." : ".");
+                        } else {
+                            overrides.put(target.getUuid(), new BigDecimal("40.00"));
+                            note = "\"" + target.getTitle() + "\" was failed at 40% and a retake is not allowed, so the first attempt stands.";
+                        }
+                    }
+                }
             }
         }
-        if (result == CourseResultStatus.PASSED && reasons.isEmpty()) {
-            reasons.add("Final grade " + plain(finalGrade) + "%" + (policy.passMarkPercentage() == null ? "" : " meets the pass mark of " + plain(policy.passMarkPercentage()) + "%"));
+        if (request != null) {
+            if (request.defaultPercentage() != null) {
+                fallback = request.defaultPercentage();
+            }
+            if (request.taskPercentages() != null) {
+                overrides.putAll(request.taskPercentages());
+            }
+            if (request.attendancePercentage() != null) {
+                attendancePct = request.attendancePercentage();
+            }
+            if (request.attendanceExcused() != null) {
+                attendanceExcused = request.attendanceExcused();
+            }
+            if (request.missingTaskUuids() != null) {
+                missing.addAll(request.missingTaskUuids());
+            }
+            if (request.lateTaskUuids() != null) {
+                late.addAll(request.lateTaskUuids());
+            }
+            if (request.gateFailedTaskUuids() != null) {
+                gateFailed.addAll(request.gateFailedTaskUuids());
+            }
+            if (request.attempts() != null) {
+                attempts.putAll(request.attempts());
+            }
         }
-        return new CourseAssessmentSimulationDTO.Result(components, finalGrade, policy.passMarkPercentage(), result, reasons, competencies);
+        // A scenario is about the work, so attendance stays full unless the request says otherwise; a custom run
+        // without an attendance figure uses its default percentage for attendance too.
+        BigDecimal attendance = attendancePct != null ? attendancePct : scenario != null ? ONE_HUNDRED : fallback;
+        return new Inputs(scenario, note, fallback, overrides, attendance, attendanceExcused, missing, late, gateFailed, attempts);
+    }
+
+    private static CourseAssessmentSimulationDTO.Reason reason(String code, String text, String fix, String subjectType, UUID subjectUuid) {
+        return new CourseAssessmentSimulationDTO.Reason(code, text, fix, subjectType, subjectUuid);
+    }
+
+    private static BigDecimal maxOf(CourseAssessmentLineItem item) {
+        return item.getMaxScore() == null || item.getMaxScore().signum() <= 0 ? ONE_HUNDRED : item.getMaxScore();
     }
 
     // ------------------------------------------------------------------ loading

@@ -131,7 +131,15 @@ public record EnrollmentDTO(
         @Schema(description = "**[READ-ONLY]** The instructor's attendance comment for this session.",
                 accessMode = Schema.AccessMode.READ_ONLY)
         @JsonProperty(value = "attendance_comment", access = JsonProperty.Access.READ_ONLY)
-        String attendanceComment
+        String attendanceComment,
+
+        @Schema(description = "**[READ-ONLY]** Attended, but arrived late.", accessMode = Schema.AccessMode.READ_ONLY)
+        @JsonProperty(value = "late", access = JsonProperty.Access.READ_ONLY)
+        Boolean late,
+
+        @Schema(description = "**[READ-ONLY]** Minutes actually attended, when recorded.", accessMode = Schema.AccessMode.READ_ONLY)
+        @JsonProperty(value = "minutes_attended", access = JsonProperty.Access.READ_ONLY)
+        Integer minutesAttended
 
 ) {
 

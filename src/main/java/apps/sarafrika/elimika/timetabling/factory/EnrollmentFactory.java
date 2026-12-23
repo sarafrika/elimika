@@ -28,7 +28,9 @@ public class EnrollmentFactory {
                 entity.getCreatedBy(),
                 entity.getLastModifiedBy(),
                 entity.getInstrumentCondition(),
-                entity.getAttendanceComment()
+                entity.getAttendanceComment(),
+                entity.getLate(),
+                entity.getMinutesAttended()
         );
     }
 

@@ -226,7 +226,8 @@ public class AssignmentSubmissionServiceImpl implements AssignmentSubmissionServ
                 savedSubmission.getMaxScore(),
                 savedSubmission.getInstructorComments(),
                 savedSubmission.getGradedAt(),
-                savedSubmission.getGradedByUuid()
+                savedSubmission.getGradedByUuid(),
+                savedSubmission.getSubmittedAt()
         );
         return AssignmentSubmissionFactory.toDTO(savedSubmission);
     }

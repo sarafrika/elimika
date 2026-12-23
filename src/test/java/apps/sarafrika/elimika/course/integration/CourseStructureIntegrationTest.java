@@ -456,7 +456,7 @@ class CourseStructureIntegrationTest {
         CourseAssessment component = courseAssessmentRepository.findByUuid(item.getCourseAssessmentUuid()).orElseThrow();
         gradeBookService.upsertLineItemScore(p.course().getUuid(), component.getUuid(), item.getUuid(), p.enrollment().getUuid(),
                 new CourseAssessmentLineItemScoreDTO(null, item.getUuid(), p.enrollment().getUuid(), new BigDecimal(score),
-                        new BigDecimal(max), null, null, null, null, null, null, null, null));
+                        new BigDecimal(max), null, null, null, null, null, null, null, null, null, null));
     }
 
     // ----------------------------------------------------------------- helpers

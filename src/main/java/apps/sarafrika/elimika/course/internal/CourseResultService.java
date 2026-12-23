@@ -15,6 +15,7 @@ import apps.sarafrika.elimika.course.repository.CourseAssessmentLineItemScoreRep
 import apps.sarafrika.elimika.course.repository.CourseEnrollmentRepository;
 import apps.sarafrika.elimika.course.repository.CourseRepository;
 import apps.sarafrika.elimika.course.util.enums.CourseAssessmentLineItemRubricEvaluationStatus;
+import apps.sarafrika.elimika.course.util.enums.AllExcusedRule;
 import apps.sarafrika.elimika.course.util.enums.CourseResultStatus;
 import apps.sarafrika.elimika.course.util.enums.EnrollmentStatus;
 import lombok.RequiredArgsConstructor;
@@ -104,6 +105,10 @@ public class CourseResultService {
             return CourseResultStatus.FAILED;
         }
         CourseAssessmentPolicies.Effective policy = assessmentPolicies.effective(enrollment.getCourseUuid());
+        // Excused from every session: attendance is left out (the component has no score), or the result is held.
+        if (policy.allExcused() == AllExcusedRule.HOLD_INCOMPLETE && excusedFromEverySession(enrollment, activeAssessments)) {
+            return CourseResultStatus.IN_PROGRESS;
+        }
         // A must-pass component below its pass mark (its own, else the course's) is a mandatory fail.
         for (CourseAssessment assessment : activeAssessments) {
             BigDecimal componentPassMark = policy.componentPassMark(assessment.getPassMarkPercentage());
@@ -149,12 +154,16 @@ public class CourseResultService {
                 }
             }
         }
-        // A rating below a criterion minimum a task sets holds the course when the policy says so (zero_task is applied in the aggregation).
-        if (policy.mandatoryCriterionFailure() == MandatoryTaskFailure.BLOCK_COMPLETION) {
-            List<UUID> itemUuids = lineItemRepository
+        // A rating below a criterion minimum a task sets holds the course when the policy says so, and always on a
+        // must-pass task (zero_task zeroes the other tasks in the aggregation instead).
+        {
+            List<CourseAssessmentLineItem> items = lineItemRepository
                     .findByCourseAssessmentUuidInOrderByDisplayOrderAscCreatedDateAsc(activeAssessments.stream().map(CourseAssessment::getUuid).toList())
-                    .stream().filter(item -> !Boolean.FALSE.equals(item.getActive())).map(CourseAssessmentLineItem::getUuid).toList();
-            if (!itemUuids.isEmpty() && lineItemScoreRepository.findByEnrollmentUuidAndLineItemUuidIn(enrollment.getUuid(), itemUuids).stream()
+                    .stream().filter(item -> !Boolean.FALSE.equals(item.getActive())).toList();
+            Set<UUID> gated = items.stream()
+                    .filter(item -> policy.mandatoryCriterionFailure() == MandatoryTaskFailure.BLOCK_COMPLETION || Boolean.TRUE.equals(item.getMandatoryPass()))
+                    .map(CourseAssessmentLineItem::getUuid).collect(Collectors.toSet());
+            if (!gated.isEmpty() && lineItemScoreRepository.findByEnrollmentUuidAndLineItemUuidIn(enrollment.getUuid(), List.copyOf(gated)).stream()
                     .anyMatch(score -> Boolean.TRUE.equals(score.getCriteriaGateFailed()))) {
                 return CourseResultStatus.FAILED;
             }
@@ -163,6 +172,23 @@ public class CourseResultService {
         // One the evidence cannot judge yet (too few tasks mapped or graded) is a configuration gap, not a learner failure.
         return competencyAttainmentService.unattainedRequired(enrollment.getCourseUuid(), enrollment.getUuid()).isEmpty()
                 ? CourseResultStatus.PASSED : CourseResultStatus.FAILED;
+    }
+
+    /** Every session recorded for the learner on an attendance component is excused, and there is at least one. */
+    private boolean excusedFromEverySession(CourseEnrollment enrollment, List<CourseAssessment> activeAssessments) {
+        List<UUID> attendanceUuids = activeAssessments.stream()
+                .filter(assessment -> Boolean.TRUE.equals(assessment.getSyncClassAttendance()))
+                .map(CourseAssessment::getUuid).toList();
+        if (attendanceUuids.isEmpty()) {
+            return false;
+        }
+        List<UUID> sessionUuids = lineItemRepository.findByCourseAssessmentUuidInOrderByDisplayOrderAscCreatedDateAsc(attendanceUuids).stream()
+                .filter(item -> !Boolean.FALSE.equals(item.getActive())).map(CourseAssessmentLineItem::getUuid).toList();
+        if (sessionUuids.isEmpty()) {
+            return false;
+        }
+        List<CourseAssessmentLineItemScore> marks = lineItemScoreRepository.findByEnrollmentUuidAndLineItemUuidIn(enrollment.getUuid(), sessionUuids);
+        return !marks.isEmpty() && marks.stream().allMatch(mark -> Boolean.TRUE.equals(mark.getExcused()));
     }
 
     /** Graded required items out of all required items; course progress is this share. */

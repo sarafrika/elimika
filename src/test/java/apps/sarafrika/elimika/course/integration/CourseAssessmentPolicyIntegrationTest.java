@@ -67,6 +67,10 @@ import org.springframework.test.context.DynamicPropertySource;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import apps.sarafrika.elimika.course.util.enums.AllExcusedRule;
+import apps.sarafrika.elimika.course.util.enums.CourseAttendanceStatus;
+import apps.sarafrika.elimika.course.model.CourseAssessmentLineItemScore;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -131,6 +135,7 @@ class CourseAssessmentPolicyIntegrationTest {
     @Autowired private CourseLearningOutcomeRepository outcomeRepository;
     @Autowired private CourseLearningOutcomeCompetencyRepository competencyRepository;
     @Autowired private LessonRepository lessonRepository;
+    @Autowired private ClassDefinitionLookupService classDefinitionLookupService;
 
     private UUID courseCreatorUuid;
     private UUID studentUuid;
@@ -240,6 +245,65 @@ class CourseAssessmentPolicyIntegrationTest {
                 .orElseThrow().getPercentage()).isEqualByComparingTo("90.00");
     }
 
+    @Test
+    @DisplayName("work submitted after the task's due date loses the policy's late points")
+    void lateWork() {
+        Plain p = plain();
+        policy(p, policy -> policy.setLatePenaltyPoints(new BigDecimal("10.00")));
+        p.task().setDueAt(LocalDateTime.of(2026, 1, 10, 23, 59));
+        lineItemRepository.saveAndFlush(p.task());
+
+        scoreAt(p, p.task(), "80", LocalDateTime.of(2026, 1, 12, 9, 0));
+        CourseAssessmentLineItemScore late = lineItemScoreRepository.findByLineItemUuidAndEnrollmentUuid(p.task().getUuid(), p.enrollment().getUuid()).orElseThrow();
+        assertThat(late.getPercentage()).isEqualByComparingTo("70.00");
+        assertThat(late.getScore()).isEqualByComparingTo("70.00");
+        assertThat(late.getLate()).isTrue();
+        assertThat(late.getLatePenaltyPoints()).isEqualByComparingTo("10.00");
+        assertThat(late.getComments()).contains("Submitted late: 10 points deducted");
+
+        policy(p, policy -> policy.setMaxAttempts(3));
+        scoreAt(p, p.task(), "80", LocalDateTime.of(2026, 1, 10, 8, 0));
+        CourseAssessmentLineItemScore onTime = lineItemScoreRepository.findByLineItemUuidAndEnrollmentUuid(p.task().getUuid(), p.enrollment().getUuid()).orElseThrow();
+        assertThat(onTime.getPercentage()).isEqualByComparingTo("80.00");
+        assertThat(onTime.getLate()).isFalse();
+    }
+
+    @Test
+    @DisplayName("the final grade is rounded to the policy's decimal places")
+    void precision() {
+        Plain p = plain();
+        score(p, p.task(), "83");
+        score(p, p.session(), "1", "2");
+        assertThat(courseEnrollmentRepository.findByUuid(p.enrollment().getUuid()).orElseThrow().getFinalGrade()).isEqualByComparingTo("79.70");
+
+        policy(p, policy -> {
+            policy.setDecimalPlaces(0);
+            policy.setMaxAttempts(5);
+        });
+        score(p, p.task(), "83");
+        assertThat(courseEnrollmentRepository.findByUuid(p.enrollment().getUuid()).orElseThrow().getFinalGrade()).isEqualByComparingTo("80.00");
+    }
+
+    @Test
+    @DisplayName("a learner excused from every session has attendance left out, or the result held, per the policy")
+    void excusedFromEverySession() {
+        Plain p = plain();
+        score(p, p.task(), "80");
+        ClassDefinitionLookupService.ClassDefinitionSnapshot snapshot = Mockito.mock(ClassDefinitionLookupService.ClassDefinitionSnapshot.class);
+        Mockito.when(snapshot.courseUuid()).thenReturn(p.course().getUuid());
+        UUID classUuid = UUID.randomUUID();
+        Mockito.when(classDefinitionLookupService.findByUuid(classUuid)).thenReturn(Optional.of(snapshot));
+        gradeBookService.syncAttendanceMark(UUID.randomUUID(), classUuid, studentUuid, "Class 1", LocalDateTime.now(),
+                CourseAttendanceStatus.EXCUSED, 1, null);
+
+        assertThat(courseResultService.decide(p.enrollment(), List.of(p.component(), p.attendance()))).isEqualTo(CourseResultStatus.PASSED);
+        policy(p, policy -> policy.setAllExcused(AllExcusedRule.HOLD_INCOMPLETE));
+        assertThat(courseResultService.decide(p.enrollment(), List.of(p.component(), p.attendance()))).isEqualTo(CourseResultStatus.IN_PROGRESS);
+        gradeBookService.syncAttendanceMark(UUID.randomUUID(), classUuid, studentUuid, "Class 2", LocalDateTime.now(),
+                CourseAttendanceStatus.ATTENDED, 2, null);
+        assertThat(courseResultService.decide(p.enrollment(), List.of(p.component(), p.attendance()))).isEqualTo(CourseResultStatus.PASSED);
+    }
+
     // ------------------------------------------------------------ policy helpers
 
     /** A course with one raw-scored required task and an attendance component with one session. */
@@ -315,11 +379,18 @@ class CourseAssessmentPolicyIntegrationTest {
         score(p, item, score, item.getMaxScore().toPlainString());
     }
 
+    private void scoreAt(Plain p, CourseAssessmentLineItem item, String score, LocalDateTime submittedAt) {
+        CourseAssessment component = courseAssessmentRepository.findByUuid(item.getCourseAssessmentUuid()).orElseThrow();
+        gradeBookService.upsertLineItemScore(p.course().getUuid(), component.getUuid(), item.getUuid(), p.enrollment().getUuid(),
+                new CourseAssessmentLineItemScoreDTO(null, item.getUuid(), p.enrollment().getUuid(), new BigDecimal(score),
+                        item.getMaxScore(), null, null, null, null, null, null, null, null, submittedAt, null));
+    }
+
     private void score(Plain p, CourseAssessmentLineItem item, String score, String max) {
         CourseAssessment component = courseAssessmentRepository.findByUuid(item.getCourseAssessmentUuid()).orElseThrow();
         gradeBookService.upsertLineItemScore(p.course().getUuid(), component.getUuid(), item.getUuid(), p.enrollment().getUuid(),
                 new CourseAssessmentLineItemScoreDTO(null, item.getUuid(), p.enrollment().getUuid(), new BigDecimal(score),
-                        new BigDecimal(max), null, null, null, null, null, null, null, null));
+                        new BigDecimal(max), null, null, null, null, null, null, null, null, null, null));
     }
 
     // ----------------------------------------------------------------- helpers

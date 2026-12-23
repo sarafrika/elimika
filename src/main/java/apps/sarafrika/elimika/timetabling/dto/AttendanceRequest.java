@@ -3,6 +3,7 @@ package apps.sarafrika.elimika.timetabling.dto;
 import apps.sarafrika.elimika.timetabling.spi.EnrollmentStatus;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
 
 import java.util.Locale;
@@ -25,7 +26,14 @@ public record AttendanceRequest(
         @Schema(description = "The instructor's comment on this learner for the session (HTML)")
         @Size(max = 20000, message = "comment must be at most 20000 characters")
         @JsonProperty("comment")
-        String comment
+        String comment,
+        @Schema(description = "Attended, but arrived late: the course policy's late credit applies unless minutes are recorded")
+        @JsonProperty("late")
+        Boolean late,
+        @Schema(description = "Minutes actually attended; replaces the late credit in the course's attendance score")
+        @Min(value = 0, message = "minutes_attended must be at least 0")
+        @JsonProperty("minutes_attended")
+        Integer minutesAttended
 ) {
 
     /** The explicit status when given, else the attended flag; one of the two is required. */

@@ -107,6 +107,18 @@ public interface CourseGradeBookService {
             UUID gradedByUuid
     );
 
+    /** As above, with when the work was submitted: after the task's due date the policy's late penalty applies. */
+    void syncAssignmentGrade(
+            UUID assignmentUuid,
+            UUID enrollmentUuid,
+            BigDecimal score,
+            BigDecimal maxScore,
+            String comments,
+            LocalDateTime gradedAt,
+            UUID gradedByUuid,
+            LocalDateTime submittedAt
+    );
+
     void syncQuizAttemptGrade(
             UUID quizUuid,
             UUID enrollmentUuid,
@@ -118,6 +130,19 @@ public interface CourseGradeBookService {
             AttemptStatus status
     );
 
+    /** As above, with when the attempt was submitted: after the task's due date the policy's late penalty applies. */
+    void syncQuizAttemptGrade(
+            UUID quizUuid,
+            UUID enrollmentUuid,
+            BigDecimal score,
+            BigDecimal maxScore,
+            String comments,
+            LocalDateTime gradedAt,
+            UUID gradedByUuid,
+            AttemptStatus status,
+            LocalDateTime submittedAt
+    );
+
     void syncAttendanceMark(
             UUID scheduledInstanceUuid,
             UUID classDefinitionUuid,
@@ -127,5 +152,23 @@ public interface CourseGradeBookService {
             CourseAttendanceStatus attendanceStatus,
             Integer sessionNumber,
             UUID lessonUuid
+    );
+
+    /**
+     * As above, with the mark's detail: a late arrival earns the policy's late credit, minutes attended (over
+     * the session's minutes) replace it, and under the minutes method a session weighs its length.
+     */
+    void syncAttendanceMark(
+            UUID scheduledInstanceUuid,
+            UUID classDefinitionUuid,
+            UUID studentUuid,
+            String classTitle,
+            LocalDateTime markedAt,
+            CourseAttendanceStatus attendanceStatus,
+            Integer sessionNumber,
+            UUID lessonUuid,
+            Boolean late,
+            Integer minutesAttended,
+            Integer sessionMinutes
     );
 }
