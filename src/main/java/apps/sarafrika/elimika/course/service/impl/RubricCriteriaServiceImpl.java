@@ -103,6 +103,11 @@ public class RubricCriteriaServiceImpl implements RubricCriteriaService {
         if (dto.displayOrder() != null) {
             existingRubricCriteria.setDisplayOrder(dto.displayOrder());
         }
+        // The studio fields are replaced as sent: a missing value clears them, so a minimum can be removed.
+        existingRubricCriteria.setObservableEvidence(dto.observableEvidence() == null || dto.observableEvidence().isBlank()
+                ? null : dto.observableEvidence().trim());
+        existingRubricCriteria.setWeightPercentage(dto.weightPercentage());
+        existingRubricCriteria.setMinimumLevelOrder(dto.minimumLevelOrder());
     }
 
     @Override

@@ -331,7 +331,7 @@ class CourseAssessmentPolicyIntegrationTest {
 
     private static CourseAssessmentLineItemCriterionDTO row(Rubric rubric, int criterionIndex, String weight) {
         return new CourseAssessmentLineItemCriterionDTO(rubric.uuid(), null, rubric.criteria().get(criterionIndex).getUuid(),
-                null, new BigDecimal(weight), null);
+                null, new BigDecimal(weight), null, null);
     }
 
     private static CourseAssessmentLineItemRubricEvaluationRowDTO pick(Rubric rubric, int criterionIndex, int points) {

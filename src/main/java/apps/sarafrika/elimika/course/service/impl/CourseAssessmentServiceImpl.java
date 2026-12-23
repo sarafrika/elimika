@@ -152,6 +152,24 @@ public class CourseAssessmentServiceImpl implements CourseAssessmentService {
         if (dto.perLesson() != null) {
             existingCourseAssessment.setPerLesson(dto.perLesson());
         }
+        if (dto.passMarkPercentage() != null || dto.mustPass() != null) {
+            existingCourseAssessment.setPassMarkPercentage(dto.passMarkPercentage());
+        }
+        if (dto.mustPass() != null) {
+            existingCourseAssessment.setMustPass(dto.mustPass());
+        }
+        if (dto.allowReassessment() != null) {
+            existingCourseAssessment.setAllowReassessment(dto.allowReassessment());
+        }
+        if (dto.missingWork() != null) {
+            existingCourseAssessment.setMissingWork(dto.missingWork());
+        }
+        if (dto.optionalWork() != null) {
+            existingCourseAssessment.setOptionalWork(dto.optionalWork());
+        }
+        if (dto.canBeExempted() != null) {
+            existingCourseAssessment.setCanBeExempted(dto.canBeExempted());
+        }
     }
 
 

@@ -300,7 +300,7 @@ class RubricVersionIntegrationTest {
     private static CourseAssessmentLineItemEvidenceDTO evidence(CourseLearningOutcomeCompetency competency, Rubric rubric,
                                                                 int criterionIndex, String weight, boolean finalEvidence) {
         return new CourseAssessmentLineItemEvidenceDTO(competency.getUuid(), null, null, rubric.criteria().get(criterionIndex).getUuid(),
-                null, new BigDecimal(weight), finalEvidence, null);
+                null, new BigDecimal(weight), finalEvidence, null, null, null);
     }
 
     private void save(Setup s, CourseAssessmentLineItem item, List<CourseAssessmentLineItemEvidenceDTO> evidence) {
@@ -336,7 +336,7 @@ class RubricVersionIntegrationTest {
 
     private static CourseAssessmentLineItemCriterionDTO row(Rubric rubric, int criterionIndex, String weight) {
         return new CourseAssessmentLineItemCriterionDTO(rubric.uuid(), null, rubric.criteria().get(criterionIndex).getUuid(),
-                null, new BigDecimal(weight), null);
+                null, new BigDecimal(weight), null, null);
     }
 
     private static CourseAssessmentLineItemRubricEvaluationRowDTO pick(Rubric rubric, int criterionIndex, int points) {

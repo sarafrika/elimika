@@ -1,5 +1,9 @@
 package apps.sarafrika.elimika.course.model;
 
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.EnumType;
+import apps.sarafrika.elimika.course.util.enums.OptionalWorkRule;
+import apps.sarafrika.elimika.course.util.enums.MissingWorkRule;
 import apps.sarafrika.elimika.course.util.converter.CourseAssessmentAggregationStrategyConverter;
 import apps.sarafrika.elimika.course.util.enums.CourseAssessmentAggregationStrategy;
 import apps.sarafrika.elimika.shared.model.BaseEntity;
@@ -70,6 +74,28 @@ public class CourseAssessment extends BaseEntity {
     @Column(name = "active", nullable = false)
     @Filterable
     private Boolean active = Boolean.TRUE;
+
+    /** The component's own pass mark; the course's when null. */
+    @Column(name = "pass_mark_percentage")
+    private BigDecimal passMarkPercentage;
+
+    /** The component must reach its pass mark or the course result is a mandatory fail. */
+    @Column(name = "must_pass")
+    private Boolean mustPass = Boolean.FALSE;
+
+    @Column(name = "allow_reassessment")
+    private Boolean allowReassessment = Boolean.TRUE;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "missing_work")
+    private MissingWorkRule missingWork = MissingWorkRule.INHERIT;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "optional_work")
+    private OptionalWorkRule optionalWork = OptionalWorkRule.INHERIT;
+
+    @Column(name = "can_be_exempted")
+    private Boolean canBeExempted = Boolean.TRUE;
 
     /**
      * On a draft assessment, the live assessment it will be promoted onto. NULL means the

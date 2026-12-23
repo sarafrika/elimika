@@ -92,18 +92,55 @@ public class CourseAssessmentPreview {
             componentTotal = componentTotal.add(weight);
             List<CourseAssessmentLineItem> items = loaded.itemsByAssessment.getOrDefault(assessment.getUuid(), List.of());
             boolean weighted = assessment.getAggregationStrategy() == CourseAssessmentAggregationStrategy.WEIGHTED_AVERAGE;
+            boolean equal = assessment.getAggregationStrategy() == CourseAssessmentAggregationStrategy.EQUAL;
             boolean attendance = Boolean.TRUE.equals(assessment.getSyncClassAttendance());
             BigDecimal taskTotal = weighted ? BigDecimal.ZERO : null;
             List<CourseAssessmentPreviewDTO.Task> tasks = new ArrayList<>();
+            long summative = items.stream().filter(item -> !item.isFormativeTask()).count();
+            BigDecimal pointsTotal = items.stream().filter(item -> !item.isFormativeTask())
+                    .map(item -> item.getMaxScore() == null ? BigDecimal.ZERO : item.getMaxScore()).reduce(BigDecimal.ZERO, BigDecimal::add);
             for (CourseAssessmentLineItem item : items) {
                 List<UUID> rubrics = EffectiveRubrics.of(assessment, item);
                 int criteria = loaded.criteriaByItem.getOrDefault(item.getUuid(), List.of()).size();
                 int evidence = loaded.evidenceByItem.getOrDefault(item.getUuid(), List.of()).size();
+                // The task's share of its component: its weight, an equal share, or its points over the component's.
+                BigDecimal share = item.isFormativeTask() ? BigDecimal.ZERO
+                        : weighted ? nz(item.getWeightPercentage())
+                        : equal ? (summative == 0 ? BigDecimal.ZERO : ONE_HUNDRED.divide(BigDecimal.valueOf(summative), 4, RoundingMode.HALF_UP))
+                        : pointsTotal.signum() == 0 ? BigDecimal.ZERO : nz(item.getMaxScore()).multiply(ONE_HUNDRED).divide(pointsTotal, 4, RoundingMode.HALF_UP);
+                BigDecimal contribution = weight.multiply(share).divide(ONE_HUNDRED, 2, RoundingMode.HALF_UP);
                 tasks.add(new CourseAssessmentPreviewDTO.Task(item.getUuid(), item.getTitle(),
                         item.getLessonUuid() == null ? null : loaded.lessonNumbers.get(item.getLessonUuid()),
                         item.getWeightPercentage(), item.getMaxScore(), rubrics.size(), criteria, evidence,
-                        Boolean.TRUE.equals(item.getMandatoryPass()), item.getPassMarkPercentage()));
-                if (weighted) {
+                        Boolean.TRUE.equals(item.getMandatoryPass()), item.getPassMarkPercentage(),
+                        item.isFormativeTask(), item.isRequiredTask(), Boolean.TRUE.equals(item.getFinalAssessment()),
+                        Boolean.TRUE.equals(item.getAcademicOnly()), contribution));
+                if (item.isFormativeTask()) {
+                    if (item.getWeightPercentage() != null && item.getWeightPercentage().signum() > 0) {
+                        issues.add(warning("FORMATIVE_WEIGHTED", "\"" + item.getTitle() + "\" is formative, so its weight of " + plain(item.getWeightPercentage()) + "% is ignored", "task", item.getUuid(), TASKS));
+                    }
+                    if (Boolean.TRUE.equals(item.getMandatoryPass())) {
+                        issues.add(error("FORMATIVE_MUST_PASS", "\"" + item.getTitle() + "\" is formative and cannot be a must-pass task", "task", item.getUuid(), TASKS));
+                    }
+                    if (evidence > 0) {
+                        issues.add(warning("FORMATIVE_EVIDENCE", "\"" + item.getTitle() + "\" is formative but feeds competency evidence; only graded work counts", "task", item.getUuid(), TASKS));
+                    }
+                }
+                if (Boolean.TRUE.equals(item.getMandatoryPass()) && !item.isRequiredTask()) {
+                    issues.add(error("MUST_PASS_OPTIONAL", "\"" + item.getTitle() + "\" must be passed but is marked optional", "task", item.getUuid(), TASKS));
+                }
+                if (Boolean.TRUE.equals(item.getAcademicOnly())) {
+                    if (item.getAcademicOnlyReason() == null || item.getAcademicOnlyReason().isBlank()) {
+                        issues.add(error("ACADEMIC_ONLY_NO_REASON", "\"" + item.getTitle() + "\" is academic only but gives no reason", "task", item.getUuid(), TASKS));
+                    }
+                } else if (evidence == 0 && !attendance && !item.isFormativeTask()) {
+                    issues.add(warning("TASK_NO_EVIDENCE", "\"" + item.getTitle() + "\" feeds no competency; mark it academic only with a reason if that is intended", "task", item.getUuid(), TASKS));
+                }
+                if (Boolean.TRUE.equals(item.getCumulative()) && (item.getCumulativeReason() == null || item.getCumulativeReason().isBlank()
+                        || item.getCumulativeOutcomeUuids() == null || item.getCumulativeOutcomeUuids().isEmpty())) {
+                    issues.add(error("CUMULATIVE_INCOMPLETE", "\"" + item.getTitle() + "\" is cumulative but names no reason or earlier outcomes", "task", item.getUuid(), TASKS));
+                }
+                if (weighted && !item.isFormativeTask()) {
                     if (item.getWeightPercentage() == null || item.getWeightPercentage().signum() <= 0) {
                         issues.add(error("TASK_WEIGHT_MISSING", "\"" + item.getTitle() + "\" has no weight under the weighted component \"" + assessment.getTitle() + "\"", "task", item.getUuid(), STRUCTURE));
                     } else {
@@ -137,8 +174,12 @@ public class CourseAssessmentPreview {
             if (weighted && taskTotal != null && !items.isEmpty() && taskTotal.setScale(2, RoundingMode.HALF_UP).compareTo(ONE_HUNDRED) != 0) {
                 issues.add(error("TASK_WEIGHTS_UNBALANCED", "Tasks under \"" + assessment.getTitle() + "\" weigh " + plain(taskTotal) + "%, not 100%", "component", assessment.getUuid(), STRUCTURE));
             }
+            if (Boolean.TRUE.equals(assessment.getMustPass()) && effective.componentPassMark(assessment.getPassMarkPercentage()) == null) {
+                issues.add(warning("COMPONENT_MUST_PASS_NO_MARK", "\"" + assessment.getTitle() + "\" must be passed but has no pass mark, and the course has none either", "component", assessment.getUuid(), STRUCTURE));
+            }
             components.add(new CourseAssessmentPreviewDTO.Component(assessment.getUuid(), assessment.getTitle(), assessment.getWeightPercentage(),
-                    assessment.getAggregationStrategy(), Boolean.TRUE.equals(assessment.getIsRequired()), attendance, tasks, taskTotal));
+                    assessment.getAggregationStrategy(), Boolean.TRUE.equals(assessment.getIsRequired()), attendance,
+                    Boolean.TRUE.equals(assessment.getMustPass()), assessment.getPassMarkPercentage(), tasks, taskTotal));
         }
         if (loaded.assessments.isEmpty()) {
             issues.add(error("NO_COMPONENTS", "The course has no assessment components", "course", courseUuid, STRUCTURE));
@@ -175,7 +216,8 @@ public class CourseAssessmentPreview {
                     .collect(Collectors.groupingBy(CourseAssessmentLineItemEvidence::getLineItemUuid, LinkedHashMap::new, Collectors.toList()));
             List<CourseAssessmentPreviewDTO.CompetencyTask> tasks = byItem.entrySet().stream()
                     .map(entry -> new CourseAssessmentPreviewDTO.CompetencyTask(entry.getKey(), loaded.itemsByUuid.get(entry.getKey()).getTitle(),
-                            entry.getValue().size(), entry.getValue().stream().anyMatch(row -> Boolean.TRUE.equals(row.getCountsAsFinal()))))
+                            entry.getValue().size(), Boolean.TRUE.equals(loaded.itemsByUuid.get(entry.getKey()).getFinalAssessment())
+                                    || entry.getValue().stream().anyMatch(row -> Boolean.TRUE.equals(row.getCountsAsFinal()))))
                     .toList();
             boolean finalMapped = tasks.stream().anyMatch(CourseAssessmentPreviewDTO.CompetencyTask::finalEvidence);
             int minimum = competency.getMinimumQualifyingTasks() == null ? 1 : competency.getMinimumQualifyingTasks();
@@ -354,7 +396,8 @@ public class CourseAssessmentPreview {
                     continue;
                 }
                 pieces.add(new CourseCompetencyAttainmentDTO.Evidence(item.getUuid(), item.getTitle(), row.getRubricUuid(), row.getCriteriaUuid(),
-                        null, row.getEvidenceWeight(), row.getCountsAsFinal(), taskPct.get(item.getUuid()), now));
+                        null, row.getEvidenceWeight(), Boolean.TRUE.equals(row.getCountsAsFinal()) || Boolean.TRUE.equals(item.getFinalAssessment()),
+                        row.getRequired(), row.getMinimumPercentage(), taskPct.get(item.getUuid()), now));
             }
             competencies.add(CompetencyAttainmentService.decide(CompetencyAttainmentService.outcomesOf(loaded.outcomes, competency), competency, pieces));
         }

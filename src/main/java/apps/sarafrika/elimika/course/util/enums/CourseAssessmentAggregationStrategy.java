@@ -7,7 +7,9 @@ import java.util.Locale;
 
 public enum CourseAssessmentAggregationStrategy {
     POINTS_SUM("points_sum"),
-    WEIGHTED_AVERAGE("weighted_average");
+    WEIGHTED_AVERAGE("weighted_average"),
+    /** Every graded task counts the same: the mean of their percentages. */
+    EQUAL("equal");
 
     private final String value;
 

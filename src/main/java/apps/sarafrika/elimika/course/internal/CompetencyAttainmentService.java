@@ -36,6 +36,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -46,8 +47,11 @@ import java.util.stream.Collectors;
  * Decides where a learner stands on each competency of a course from the evidence its tasks map onto
  * the competency. A piece of evidence is the learner's rating on one rubric criterion (its points over
  * the rubric's top level) or the task's own percentage. Only graded evidence counts; the competency's
- * aggregation turns the pieces into one score, its minimum qualifying tasks and final-evidence rule say
- * whether that score may be judged yet, and its threshold decides attainment.
+ * aggregation turns the pieces into one score. The competency is attained when that score reaches the
+ * threshold, at least the minimum number of separate tasks reach the threshold on their own evidence,
+ * final evidence is present when required, and every required source reaches its minimum. While some
+ * mapped evidence is still ungraded a shortfall is not final (insufficient evidence); once everything
+ * is graded it is not attained.
  */
 @Component
 @RequiredArgsConstructor
@@ -101,7 +105,8 @@ public class CompetencyAttainmentService {
                         : criterionGrades.get(new Key(item.getUuid(), row.getCriteriaUuid()));
                 pieces.add(new CourseCompetencyAttainmentDTO.Evidence(item.getUuid(), item.getTitle(), row.getRubricUuid(),
                         row.getCriteriaUuid(), row.getCriteriaUuid() == null ? null : criteriaNames.get(row.getCriteriaUuid()),
-                        row.getEvidenceWeight(), row.getCountsAsFinal(),
+                        row.getEvidenceWeight(), Boolean.TRUE.equals(row.getCountsAsFinal()) || Boolean.TRUE.equals(item.getFinalAssessment()),
+                        row.getRequired(), row.getMinimumPercentage(),
                         graded == null ? null : graded.percentage(), graded == null ? null : graded.gradedAt()));
             }
             result.add(decide(outcomesOf(outcomes, competency), competency, pieces));
@@ -130,25 +135,40 @@ public class CompetencyAttainmentService {
                                                 CourseLearningOutcomeCompetency competency,
                                                 List<CourseCompetencyAttainmentDTO.Evidence> pieces) {
         List<CourseCompetencyAttainmentDTO.Evidence> graded = pieces.stream().filter(p -> p.percentage() != null).toList();
-        int qualifyingTasks = (int) graded.stream().map(CourseCompetencyAttainmentDTO.Evidence::lineItemUuid).distinct().count();
-        boolean finalPresent = graded.stream().anyMatch(p -> Boolean.TRUE.equals(p.countsAsFinal()));
-        BigDecimal score = aggregate(competency.getEvidenceAggregation(), graded);
+        boolean allGraded = graded.size() == pieces.size();
         int minimumTasks = competency.getMinimumQualifyingTasks() == null ? 1 : competency.getMinimumQualifyingTasks();
         BigDecimal threshold = competency.getAttainmentThresholdPercentage() == null
                 ? new BigDecimal("70.00") : competency.getAttainmentThresholdPercentage();
+        // A task qualifies when its own evidence for the competency (its sources, weighted) reaches the threshold.
+        Map<UUID, List<CourseCompetencyAttainmentDTO.Evidence>> byTask = graded.stream()
+                .collect(Collectors.groupingBy(CourseCompetencyAttainmentDTO.Evidence::lineItemUuid, LinkedHashMap::new, Collectors.toList()));
+        int gradedTasks = byTask.size();
+        int qualifyingTasks = (int) byTask.values().stream()
+                .map(taskPieces -> aggregate(CompetencyEvidenceAggregation.WEIGHTED, taskPieces))
+                .filter(taskScore -> taskScore != null && taskScore.compareTo(threshold) >= 0)
+                .count();
+        boolean finalPresent = graded.stream().anyMatch(p -> Boolean.TRUE.equals(p.countsAsFinal()));
+        boolean requiredMet = pieces.stream().filter(p -> Boolean.TRUE.equals(p.required()))
+                .allMatch(p -> p.percentage() != null
+                        && p.percentage().compareTo(p.minimumPercentage() == null ? threshold : p.minimumPercentage()) >= 0);
+        BigDecimal score = aggregate(competency.getEvidenceAggregation(), graded);
+        boolean attained = score != null && score.compareTo(threshold) >= 0 && qualifyingTasks >= minimumTasks
+                && (!Boolean.TRUE.equals(competency.getFinalEvidenceRequired()) || finalPresent) && requiredMet;
         CompetencyAttainmentStatus status;
         if (pieces.isEmpty()) {
             status = CompetencyAttainmentStatus.NO_EVIDENCE_MAPPED;
-        } else if (score == null || qualifyingTasks < minimumTasks
-                || (Boolean.TRUE.equals(competency.getFinalEvidenceRequired()) && !finalPresent)) {
+        } else if (attained) {
+            status = CompetencyAttainmentStatus.ATTAINED;
+        } else if (!allGraded) {
+            // More evidence is still to come, so the decision is not final.
             status = CompetencyAttainmentStatus.INSUFFICIENT_EVIDENCE;
         } else {
-            status = score.compareTo(threshold) >= 0 ? CompetencyAttainmentStatus.ATTAINED : CompetencyAttainmentStatus.NOT_ATTAINED;
+            status = CompetencyAttainmentStatus.NOT_ATTAINED;
         }
         return new CourseCompetencyAttainmentDTO(competency.getUuid(), competency.getName(), competency.getCode(),
                 outcomes, threshold, minimumTasks, competency.getEvidenceAggregation(),
                 competency.getRequiredForCompletion(), competency.getFinalEvidenceRequired(), competency.getWalletEligible(),
-                score, qualifyingTasks, finalPresent, status, List.copyOf(pieces));
+                score, qualifyingTasks, gradedTasks, requiredMet, finalPresent, status, List.copyOf(pieces));
     }
 
     static BigDecimal aggregate(CompetencyEvidenceAggregation aggregation, List<CourseCompetencyAttainmentDTO.Evidence> graded) {

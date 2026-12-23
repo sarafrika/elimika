@@ -19,6 +19,9 @@ public class RubricCriteriaFactory {
                 rubricCriteria.getComponentName(),
                 rubricCriteria.getDescription(),
                 rubricCriteria.getDisplayOrder(),
+                rubricCriteria.getObservableEvidence(),
+                rubricCriteria.getWeightPercentage(),
+                rubricCriteria.getMinimumLevelOrder(),
                 rubricCriteria.getCreatedDate(),
                 rubricCriteria.getCreatedBy(),
                 rubricCriteria.getLastModifiedDate(),
@@ -37,6 +40,9 @@ public class RubricCriteriaFactory {
         rubricCriteria.setComponentName(dto.componentName());
         rubricCriteria.setDescription(dto.description());
         rubricCriteria.setDisplayOrder(dto.displayOrder());
+        rubricCriteria.setObservableEvidence(dto.observableEvidence());
+        rubricCriteria.setWeightPercentage(dto.weightPercentage());
+        rubricCriteria.setMinimumLevelOrder(dto.minimumLevelOrder());
         rubricCriteria.setCreatedDate(dto.createdDate());
         rubricCriteria.setCreatedBy(dto.createdBy());
         rubricCriteria.setLastModifiedDate(dto.updatedDate());

@@ -194,7 +194,7 @@ class TaskCriteriaGradingIntegrationTest {
         assertThatThrownBy(() -> select(s, List.of(row(other, 0, "100"))))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("not one of this task's rubrics");
         assertThatThrownBy(() -> select(s, List.of(new CourseAssessmentLineItemCriterionDTO(
-                s.technique().uuid(), null, s.presentation().criteria().get(0).getUuid(), null, new BigDecimal("100"), null))))
+                s.technique().uuid(), null, s.presentation().criteria().get(0).getUuid(), null, new BigDecimal("100"), null, null))))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("does not belong");
 
         select(s, List.of(row(s.technique(), 0, "70"), row(s.technique(), 1, "30")));
@@ -289,7 +289,7 @@ class TaskCriteriaGradingIntegrationTest {
 
     private static CourseAssessmentLineItemCriterionDTO row(Rubric rubric, int criterionIndex, String weight) {
         return new CourseAssessmentLineItemCriterionDTO(rubric.uuid(), null, rubric.criteria().get(criterionIndex).getUuid(),
-                null, new BigDecimal(weight), null);
+                null, new BigDecimal(weight), null, null);
     }
 
     private static CourseAssessmentLineItemRubricEvaluationRowDTO pick(Rubric rubric, int criterionIndex, int points) {

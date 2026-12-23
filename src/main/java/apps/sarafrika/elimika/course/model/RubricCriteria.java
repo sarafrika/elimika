@@ -4,6 +4,7 @@ import apps.sarafrika.elimika.shared.model.BaseEntity;
 import apps.sarafrika.elimika.shared.utils.Filterable;
 import jakarta.persistence.*;
 import lombok.*;
+import java.math.BigDecimal;
 import java.util.UUID;
 
 @Getter
@@ -28,5 +29,17 @@ public class RubricCriteria extends BaseEntity {
     @Column(name = "display_order")
     @Filterable
     private Integer displayOrder;
+
+    /** What a learner visibly does when they meet the criterion. */
+    @Column(name = "observable_evidence")
+    private String observableEvidence;
+
+    /** The criterion's grading weight in the master rubric; a task may use its own. */
+    @Column(name = "weight_percentage")
+    private BigDecimal weightPercentage;
+
+    /** The scoring level (by level order) a rating must reach, or null for no minimum. */
+    @Column(name = "minimum_level_order")
+    private Integer minimumLevelOrder;
 
 }

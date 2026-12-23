@@ -1,5 +1,8 @@
 package apps.sarafrika.elimika.course.internal;
 
+import apps.sarafrika.elimika.course.util.enums.OptionalWorkRule;
+import apps.sarafrika.elimika.course.util.enums.MissingWorkRule;
+import apps.sarafrika.elimika.course.model.CourseAssessment;
 import apps.sarafrika.elimika.course.dto.CourseAssessmentPolicyDTO;
 import apps.sarafrika.elimika.course.model.Course;
 import apps.sarafrika.elimika.course.model.CourseAssessmentPolicy;
@@ -35,7 +38,26 @@ public class CourseAssessmentPolicies {
     /** The policy as the gradebook applies it. */
     public record Effective(BigDecimal passMarkPercentage, BigDecimal minimumAttendancePercentage,
                             MandatoryTaskFailure mandatoryTaskFailure, Integer maxAttempts,
-                            SelectedAttempt selectedAttempt, BigDecimal reassessmentCapPercentage) {
+                            SelectedAttempt selectedAttempt, BigDecimal reassessmentCapPercentage,
+                            MissingWorkRule missingRequiredTask, OptionalWorkRule optionalTaskWithoutScore,
+                            MandatoryTaskFailure mandatoryCriterionFailure) {
+        /** The rule a component applies to a required task with no score: its own, else the policy's. */
+        public MissingWorkRule missingWorkFor(CourseAssessment assessment) {
+            MissingWorkRule own = assessment == null ? null : assessment.getMissingWork();
+            return own == null || own == MissingWorkRule.INHERIT ? missingRequiredTask : own;
+        }
+
+        /** The rule a component applies to an optional task with no score: its own, else the policy's. */
+        public OptionalWorkRule optionalWorkFor(CourseAssessment assessment) {
+            OptionalWorkRule own = assessment == null ? null : assessment.getOptionalWork();
+            return own == null || own == OptionalWorkRule.INHERIT ? optionalTaskWithoutScore : own;
+        }
+
+        /** The pass mark a component is held to: its own, else the course's; null means no gate. */
+        public BigDecimal componentPassMark(BigDecimal componentPassMark) {
+            return componentPassMark != null ? componentPassMark : passMarkPercentage;
+        }
+
 
         /** The pass mark a task is held to: its own, else the course's; null means no gate. */
         public BigDecimal taskPassMark(BigDecimal lineItemPassMark) {
@@ -55,8 +77,12 @@ public class CourseAssessmentPolicies {
                         policy.getMandatoryTaskFailure() == null ? MandatoryTaskFailure.BLOCK_COMPLETION : policy.getMandatoryTaskFailure(),
                         policy.getMaxAttempts(),
                         policy.getSelectedAttempt() == null ? SelectedAttempt.LATEST : policy.getSelectedAttempt(),
-                        policy.getReassessmentCapPercentage() == null ? NO_CAP : policy.getReassessmentCapPercentage()))
-                .orElseGet(() -> new Effective(passMark, null, MandatoryTaskFailure.BLOCK_COMPLETION, null, SelectedAttempt.LATEST, NO_CAP));
+                        policy.getReassessmentCapPercentage() == null ? NO_CAP : policy.getReassessmentCapPercentage(),
+                        policy.getMissingRequiredTask() == null ? MissingWorkRule.HOLD_INCOMPLETE : policy.getMissingRequiredTask(),
+                        policy.getOptionalTaskWithoutScore() == null ? OptionalWorkRule.LEAVE_OUT : policy.getOptionalTaskWithoutScore(),
+                        policy.getMandatoryCriterionFailure() == null ? MandatoryTaskFailure.BLOCK_COMPLETION : policy.getMandatoryCriterionFailure()))
+                .orElseGet(() -> new Effective(passMark, null, MandatoryTaskFailure.BLOCK_COMPLETION, null, SelectedAttempt.LATEST, NO_CAP,
+                        MissingWorkRule.HOLD_INCOMPLETE, OptionalWorkRule.LEAVE_OUT, MandatoryTaskFailure.BLOCK_COMPLETION));
     }
 
     @Transactional(readOnly = true)
@@ -69,7 +95,8 @@ public class CourseAssessmentPolicies {
                     Effective defaults = effective(courseUuid);
                     return new CourseAssessmentPolicyDTO(courseUuid, course.getPassMark(), defaults.minimumAttendancePercentage(),
                             defaults.mandatoryTaskFailure(), defaults.maxAttempts(), defaults.selectedAttempt(),
-                            defaults.reassessmentCapPercentage(), false, null);
+                            defaults.reassessmentCapPercentage(), defaults.missingRequiredTask(), defaults.optionalTaskWithoutScore(),
+                            defaults.mandatoryCriterionFailure(), false, null);
                 });
     }
 
@@ -90,13 +117,19 @@ public class CourseAssessmentPolicies {
         policy.setMaxAttempts(dto.maxAttempts());
         policy.setSelectedAttempt(dto.selectedAttempt() == null ? SelectedAttempt.LATEST : dto.selectedAttempt());
         policy.setReassessmentCapPercentage(dto.reassessmentCapPercentage() == null ? NO_CAP : scale(dto.reassessmentCapPercentage()));
+        policy.setMissingRequiredTask(dto.missingRequiredTask() == null || dto.missingRequiredTask() == MissingWorkRule.INHERIT
+                ? MissingWorkRule.HOLD_INCOMPLETE : dto.missingRequiredTask());
+        policy.setOptionalTaskWithoutScore(dto.optionalTaskWithoutScore() == null || dto.optionalTaskWithoutScore() == OptionalWorkRule.INHERIT
+                ? OptionalWorkRule.LEAVE_OUT : dto.optionalTaskWithoutScore());
+        policy.setMandatoryCriterionFailure(dto.mandatoryCriterionFailure() == null ? MandatoryTaskFailure.BLOCK_COMPLETION : dto.mandatoryCriterionFailure());
         return toDto(course, policyRepository.saveAndFlush(policy));
     }
 
     private static CourseAssessmentPolicyDTO toDto(Course course, CourseAssessmentPolicy policy) {
         return new CourseAssessmentPolicyDTO(course.getUuid(), course.getPassMark(), policy.getMinimumAttendancePercentage(),
                 policy.getMandatoryTaskFailure(), policy.getMaxAttempts(), policy.getSelectedAttempt(),
-                policy.getReassessmentCapPercentage(), true, policy.getLastModifiedDate());
+                policy.getReassessmentCapPercentage(), policy.getMissingRequiredTask(), policy.getOptionalTaskWithoutScore(),
+                policy.getMandatoryCriterionFailure(), true, policy.getLastModifiedDate());
     }
 
     private static BigDecimal scale(BigDecimal value) {

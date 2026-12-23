@@ -13,6 +13,8 @@ import apps.sarafrika.elimika.course.model.CourseAssessmentLineItem;
 import apps.sarafrika.elimika.course.model.CourseAssessmentLineItemCriterion;
 import apps.sarafrika.elimika.course.model.CourseAssessmentLineItemEvidence;
 import apps.sarafrika.elimika.course.model.CourseLearningOutcomeCompetency;
+import apps.sarafrika.elimika.course.model.RubricCriteria;
+import apps.sarafrika.elimika.course.model.RubricCriterionCompetencyLink;
 import apps.sarafrika.elimika.course.model.CourseRubricAssociation;
 import apps.sarafrika.elimika.course.repository.AssessmentRubricRepository;
 import apps.sarafrika.elimika.course.repository.CourseAssessmentLineItemCriterionRepository;
@@ -20,6 +22,8 @@ import apps.sarafrika.elimika.course.repository.CourseAssessmentLineItemEvidence
 import apps.sarafrika.elimika.course.repository.CourseAssessmentLineItemRepository;
 import apps.sarafrika.elimika.course.repository.CourseAssessmentRepository;
 import apps.sarafrika.elimika.course.repository.CourseLearningOutcomeCompetencyRepository;
+import apps.sarafrika.elimika.course.repository.RubricCriteriaRepository;
+import apps.sarafrika.elimika.course.repository.RubricCriterionCompetencyLinkRepository;
 import apps.sarafrika.elimika.course.repository.CourseRubricAssociationRepository;
 import apps.sarafrika.elimika.shared.exceptions.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
@@ -30,6 +34,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.Set;
 
 /**
  * Re-points a course from one version of a rubric to the family's latest: the competencies, components
@@ -45,6 +51,8 @@ public class CourseRubricUpgrade {
     private final AssessmentRubricRepository rubricRepository;
     private final RubricVersions rubricVersions;
     private final CourseLearningOutcomeCompetencyRepository competencyRepository;
+    private final RubricCriteriaRepository rubricCriteriaRepository;
+    private final RubricCriterionCompetencyLinkRepository linkRepository;
     private final CourseAssessmentRepository assessmentRepository;
     private final CourseAssessmentLineItemRepository lineItemRepository;
     private final CourseAssessmentLineItemCriterionRepository criterionRepository;
@@ -64,10 +72,33 @@ public class CourseRubricUpgrade {
         Map<UUID, UUID> criteria = rubricVersions.mapCriteria(from.getUuid(), to.getUuid());
 
         int competencies = 0;
-        for (CourseLearningOutcomeCompetency competency : competencyRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(courseUuid)) {
+        List<CourseLearningOutcomeCompetency> courseCompetencies = competencyRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(courseUuid);
+        for (CourseLearningOutcomeCompetency competency : courseCompetencies) {
             if (swap(competency.getRubricUuids(), from.getUuid(), to.getUuid())) {
                 competencyRepository.save(competency);
                 competencies++;
+            }
+        }
+        // The criteria's competency links follow the criteria into the new version; one with no counterpart goes.
+        int links = 0;
+        int droppedLinks = 0;
+        if (!courseCompetencies.isEmpty() && !criteria.isEmpty()) {
+            for (RubricCriterionCompetencyLink link : linkRepository.findByCompetencyUuidInOrderByDisplayOrderAscIdAsc(
+                    courseCompetencies.stream().map(CourseLearningOutcomeCompetency::getUuid).toList())) {
+                if (!criteria.containsKey(link.getCriteriaUuid()) && !fromCriteria(from.getUuid()).contains(link.getCriteriaUuid())) {
+                    continue;
+                }
+                UUID target = criteria.get(link.getCriteriaUuid());
+                if (target == null) {
+                    linkRepository.delete(link);
+                    droppedLinks++;
+                } else if (linkRepository.findByCriteriaUuidAndCompetencyUuidIn(target, List.of(link.getCompetencyUuid())).isEmpty()) {
+                    linkRepository.save(link.copyTo(target, link.getCompetencyUuid()));
+                    linkRepository.delete(link);
+                    links++;
+                } else {
+                    linkRepository.delete(link);
+                }
             }
         }
 
@@ -142,7 +173,13 @@ public class CourseRubricUpgrade {
             }
         }
         return new CourseRubricUpgradeDTO(courseUuid, from.getUuid(), RubricVersions.versionOf(from), to.getUuid(),
-                RubricVersions.versionOf(to), competencies, components, lineItems, tasks, criteriaRows, evidenceRows, dropped);
+                RubricVersions.versionOf(to), competencies, components, lineItems, tasks, criteriaRows + links, evidenceRows,
+                dropped + droppedLinks);
+    }
+
+    private Set<UUID> fromCriteria(UUID rubricUuid) {
+        return rubricCriteriaRepository.findByRubricUuidOrderByDisplayOrderAsc(rubricUuid).stream()
+                .map(RubricCriteria::getUuid).collect(Collectors.toSet());
     }
 
     /** Replaces one uuid in a list in place, keeping order and dropping a duplicate of the target. */

@@ -1,5 +1,7 @@
 package apps.sarafrika.elimika.course.factory;
 
+import java.util.ArrayList;
+import apps.sarafrika.elimika.course.util.enums.TaskDeliveryContext;
 import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemCriterionDTO;
 import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemEvidenceDTO;
 import apps.sarafrika.elimika.course.dto.CourseAssessmentLineItemDTO;
@@ -51,7 +53,18 @@ public class CourseAssessmentLineItemFactory {
                 criteria == null ? List.of() : List.copyOf(criteria),
                 evidence == null ? List.of() : List.copyOf(evidence),
                 entity.getPassMarkPercentage(),
-                entity.getMandatoryPass()
+                entity.getMandatoryPass(),
+                entity.getFormative(),
+                entity.getRequired(),
+                entity.getFinalAssessment(),
+                entity.getAllowReassessment(),
+                entity.getAcademicOnly(),
+                entity.getAcademicOnlyReason(),
+                entity.getCumulative(),
+                entity.getCumulativeReason(),
+                entity.getCumulativeOutcomeUuids() == null ? List.of() : List.copyOf(entity.getCumulativeOutcomeUuids()),
+                entity.getDeliveryContext(),
+                entity.getExpectedMinutes()
         );
     }
 
@@ -78,6 +91,17 @@ public class CourseAssessmentLineItemFactory {
         entity.setDueAt(dto.dueAt());
         entity.setPassMarkPercentage(dto.passMarkPercentage());
         entity.setMandatoryPass(dto.mandatoryPass() == null ? Boolean.FALSE : dto.mandatoryPass());
+        entity.setFormative(Boolean.TRUE.equals(dto.formative()));
+        entity.setRequired(dto.required() == null || dto.required());
+        entity.setFinalAssessment(Boolean.TRUE.equals(dto.finalAssessment()));
+        entity.setAllowReassessment(dto.allowReassessment() == null || dto.allowReassessment());
+        entity.setAcademicOnly(Boolean.TRUE.equals(dto.academicOnly()));
+        entity.setAcademicOnlyReason(dto.academicOnlyReason());
+        entity.setCumulative(Boolean.TRUE.equals(dto.cumulative()));
+        entity.setCumulativeReason(dto.cumulativeReason());
+        entity.setCumulativeOutcomeUuids(dto.cumulativeOutcomeUuids() == null ? new ArrayList<>() : new ArrayList<>(dto.cumulativeOutcomeUuids()));
+        entity.setDeliveryContext(dto.deliveryContext() == null ? TaskDeliveryContext.INDEPENDENT : dto.deliveryContext());
+        entity.setExpectedMinutes(dto.expectedMinutes());
         entity.setCreatedDate(dto.createdDate());
         entity.setCreatedBy(dto.createdBy());
         entity.setLastModifiedDate(dto.updatedDate());
