@@ -58,4 +58,12 @@ public class Enrollment extends BaseEntity {
 
     @Column(name = "attendance_comment")
     private String attendanceComment;
+
+    /** Attended, but arrived late. */
+    @Column(name = "late")
+    private Boolean late = Boolean.FALSE;
+
+    /** Minutes actually attended, when the instructor records them. */
+    @Column(name = "minutes_attended")
+    private Integer minutesAttended;
 }

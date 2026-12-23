@@ -678,6 +678,12 @@ public class TimetableServiceImpl implements TimetableService {
     @Override
     public void markAttendance(UUID enrollmentUuid, EnrollmentStatus status, InstrumentCondition instrumentCondition,
                                String comment) {
+        markAttendance(enrollmentUuid, status, instrumentCondition, comment, null, null);
+    }
+
+    @Override
+    public void markAttendance(UUID enrollmentUuid, EnrollmentStatus status, InstrumentCondition instrumentCondition,
+                               String comment, Boolean late, Integer minutesAttended) {
         log.debug("Marking attendance for enrollment: {} as: {}", enrollmentUuid, status);
         if (status != EnrollmentStatus.ATTENDED && status != EnrollmentStatus.ABSENT && status != EnrollmentStatus.EXCUSED) {
             throw new IllegalArgumentException("Attendance must be ATTENDED, ABSENT or EXCUSED");
@@ -702,6 +708,9 @@ public class TimetableServiceImpl implements TimetableService {
         entity.setAttendanceMarkedAt(LocalDateTime.now(ZoneOffset.UTC));
         entity.setInstrumentCondition(instrumentCondition);
         entity.setAttendanceComment(comment == null || comment.isBlank() ? null : comment.trim());
+        // Late and minutes only mean something on an attended session.
+        entity.setLate(status == EnrollmentStatus.ATTENDED && Boolean.TRUE.equals(late));
+        entity.setMinutesAttended(status == EnrollmentStatus.ATTENDED ? minutesAttended : null);
         Enrollment savedEntity = enrollmentRepository.save(entity);
 
         // Get scheduled instance details for event
@@ -718,7 +727,10 @@ public class TimetableServiceImpl implements TimetableService {
                             savedEntity.getAttendanceMarkedAt(),
                             instance.getTitle(),
                             sessionNumber(instance),
-                            instance.getLessonUuid()
+                            instance.getLessonUuid(),
+                            savedEntity.getLate(),
+                            savedEntity.getMinutesAttended(),
+                            sessionMinutes(instance)
                     );
                     eventPublisher.publishEvent(event);
                 });
@@ -770,6 +782,14 @@ public class TimetableServiceImpl implements TimetableService {
     }
 
     /** 1-based position of the session among its class's sessions that were not cancelled, by start time. */
+    /** The session's scheduled length in minutes; null when its times are not both set. */
+    private static Integer sessionMinutes(ScheduledInstance instance) {
+        if (instance.getStartTime() == null || instance.getEndTime() == null || !instance.getEndTime().isAfter(instance.getStartTime())) {
+            return null;
+        }
+        return (int) java.time.Duration.between(instance.getStartTime(), instance.getEndTime()).toMinutes();
+    }
+
     private int sessionNumber(ScheduledInstance instance) {
         List<ScheduledInstance> sessions = scheduledInstanceRepository.findByClassDefinitionUuid(instance.getClassDefinitionUuid())
                 .stream()

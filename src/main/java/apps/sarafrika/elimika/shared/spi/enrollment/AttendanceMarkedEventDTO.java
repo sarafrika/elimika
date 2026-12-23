@@ -16,5 +16,11 @@ public record AttendanceMarkedEventDTO(
         LocalDateTime markedAt,
         String classTitle,
         Integer sessionNumber,
-        UUID lessonUuid
+        UUID lessonUuid,
+        /** Attended, but arrived late. */
+        Boolean late,
+        /** Minutes actually attended, when recorded. */
+        Integer minutesAttended,
+        /** The session's scheduled length in minutes. */
+        Integer sessionMinutes
 ) { }

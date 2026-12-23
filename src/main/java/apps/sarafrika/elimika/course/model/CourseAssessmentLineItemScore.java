@@ -51,4 +51,15 @@ public class CourseAssessmentLineItemScore extends BaseEntity {
     /** A rating fell below a criterion minimum the task sets. */
     @Column(name = "criteria_gate_failed")
     private Boolean criteriaGateFailed = Boolean.FALSE;
+
+    /** When the work was submitted, if the grade came from a submission. */
+    @Column(name = "submitted_at")
+    private LocalDateTime submittedAt;
+
+    /** The work was submitted after the task's due date and the policy's late penalty came off. */
+    @Column(name = "late")
+    private Boolean late = Boolean.FALSE;
+
+    @Column(name = "late_penalty_points")
+    private BigDecimal latePenaltyPoints;
 }

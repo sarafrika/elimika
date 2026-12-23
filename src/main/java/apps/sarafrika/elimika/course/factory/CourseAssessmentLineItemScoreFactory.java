@@ -26,7 +26,9 @@ public class CourseAssessmentLineItemScoreFactory {
                 entity.getCreatedDate(),
                 entity.getCreatedBy(),
                 entity.getLastModifiedDate(),
-                entity.getLastModifiedBy()
+                entity.getLastModifiedBy(),
+                entity.getSubmittedAt(),
+                entity.getLate()
         );
     }
 

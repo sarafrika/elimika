@@ -184,7 +184,9 @@ class CourseGradeBookServiceImplTest {
                 apps.sarafrika.elimika.course.util.enums.SelectedAttempt.LATEST, new BigDecimal("100.00"),
                 apps.sarafrika.elimika.course.util.enums.MissingWorkRule.HOLD_INCOMPLETE,
                 apps.sarafrika.elimika.course.util.enums.OptionalWorkRule.LEAVE_OUT,
-                apps.sarafrika.elimika.course.util.enums.MandatoryTaskFailure.BLOCK_COMPLETION));
+                apps.sarafrika.elimika.course.util.enums.MandatoryTaskFailure.BLOCK_COMPLETION,
+                2, BigDecimal.ZERO, apps.sarafrika.elimika.course.util.enums.AttendanceMethod.SESSIONS, new BigDecimal("50.00"),
+                apps.sarafrika.elimika.course.util.enums.AllExcusedRule.LEAVE_OUT));
     }
 
     @Test
@@ -1115,7 +1117,9 @@ class CourseGradeBookServiceImplTest {
                 null,
                 null,
                 null
-        );
+        ,
+                null,
+                null);
     }
 
     private String scoreKey(UUID lineItemUuid, UUID enrollmentUuid) {

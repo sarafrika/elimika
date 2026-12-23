@@ -195,12 +195,16 @@ public class EnrollmentController {
             @Parameter(description = "Condition of the learner's instrument: GOOD, NEEDS_REPAIR or NO_EQUIPMENT")
             @RequestParam(name = "instrument_condition", required = false) String instrumentCondition,
             @Parameter(description = "The instructor's comment on this learner for the session")
-            @RequestParam(required = false) String comment) {
-        EnrollmentStatus status = new AttendanceRequest(attended, attendanceStatus, instrumentCondition, comment).resolvedStatus();
+            @RequestParam(required = false) String comment,
+            @Parameter(description = "Attended, but arrived late")
+            @RequestParam(required = false) Boolean late,
+            @Parameter(description = "Minutes actually attended")
+            @RequestParam(name = "minutes_attended", required = false) Integer minutesAttended) {
+        EnrollmentStatus status = new AttendanceRequest(attended, attendanceStatus, instrumentCondition, comment, late, minutesAttended).resolvedStatus();
         log.debug("REST request to mark attendance for enrollment: {} as: {}", enrollmentUuid, status);
 
         timetableService.markAttendance(enrollmentUuid, status, InstrumentCondition.fromValue(instrumentCondition),
-                comment);
+                comment, late, minutesAttended);
         return ResponseEntity.ok(ApiResponse.success(null, "Attendance marked successfully"));
     }
 
@@ -214,7 +218,7 @@ public class EnrollmentController {
             @PathVariable UUID enrollmentUuid,
             @Valid @RequestBody AttendanceRequest request) {
         timetableService.markAttendance(enrollmentUuid, request.resolvedStatus(),
-                InstrumentCondition.fromValue(request.instrumentCondition()), request.comment());
+                InstrumentCondition.fromValue(request.instrumentCondition()), request.comment(), request.late(), request.minutesAttended());
         return ResponseEntity.ok(ApiResponse.success(null, "Attendance recorded"));
     }
 

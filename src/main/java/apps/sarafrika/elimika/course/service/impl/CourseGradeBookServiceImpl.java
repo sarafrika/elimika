@@ -77,6 +77,7 @@ import apps.sarafrika.elimika.course.util.enums.AttemptStatus;
 import apps.sarafrika.elimika.course.util.enums.CourseAssessmentAggregationStrategy;
 import apps.sarafrika.elimika.course.util.enums.CourseAssessmentLineItemRubricEvaluationStatus;
 import apps.sarafrika.elimika.course.util.enums.CourseAssessmentLineItemType;
+import apps.sarafrika.elimika.course.util.enums.AttendanceMethod;
 import apps.sarafrika.elimika.course.util.enums.CourseAttendanceStatus;
 import apps.sarafrika.elimika.shared.exceptions.ResourceNotFoundException;
 import apps.sarafrika.elimika.shared.spi.ClassDefinitionLookupService;
@@ -261,7 +262,8 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
                 scoreDTO.comments(),
                 scoreDTO.gradedAt(),
                 scoreDTO.gradedByUuid(),
-                null
+                null,
+                scoreDTO.submittedAt()
         );
         recalculateAssessmentForEnrollment(enrollmentUuid, assessment);
         recalculateCourseFinalGrade(enrollment.getCourseUuid(), enrollmentUuid);
@@ -585,9 +587,27 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
             return;
         }
 
+        syncAssignmentGrade(assignmentUuid, enrollmentUuid, score, maxScore, comments, gradedAt, gradedByUuid, null);
+    }
+
+    @Override
+    public void syncAssignmentGrade(
+            UUID assignmentUuid,
+            UUID enrollmentUuid,
+            BigDecimal score,
+            BigDecimal maxScore,
+            String comments,
+            LocalDateTime gradedAt,
+            UUID gradedByUuid,
+            LocalDateTime submittedAt
+    ) {
+        if (assignmentUuid == null || enrollmentUuid == null || score == null || maxScore == null) {
+            return;
+        }
+
         CourseAssessmentLineItem lineItem = ensureAssignmentLineItem(assignmentUuid, maxScore);
         if (lineItem != null) {
-            applyGradeToLineItem(lineItem, enrollmentUuid, score, maxScore, comments, gradedAt, gradedByUuid);
+            applyGradeToLineItem(lineItem, enrollmentUuid, score, maxScore, comments, gradedAt, gradedByUuid, submittedAt);
         }
     }
 
@@ -602,13 +622,28 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
             UUID gradedByUuid,
             AttemptStatus status
     ) {
+        syncQuizAttemptGrade(quizUuid, enrollmentUuid, score, maxScore, comments, gradedAt, gradedByUuid, status, null);
+    }
+
+    @Override
+    public void syncQuizAttemptGrade(
+            UUID quizUuid,
+            UUID enrollmentUuid,
+            BigDecimal score,
+            BigDecimal maxScore,
+            String comments,
+            LocalDateTime gradedAt,
+            UUID gradedByUuid,
+            AttemptStatus status,
+            LocalDateTime submittedAt
+    ) {
         if (status == null || !status.isGraded() || quizUuid == null || enrollmentUuid == null || score == null || maxScore == null) {
             return;
         }
 
         CourseAssessmentLineItem lineItem = ensureQuizLineItem(quizUuid, maxScore);
         if (lineItem != null) {
-            applyGradeToLineItem(lineItem, enrollmentUuid, score, maxScore, comments, gradedAt, gradedByUuid);
+            applyGradeToLineItem(lineItem, enrollmentUuid, score, maxScore, comments, gradedAt, gradedByUuid, submittedAt);
         }
     }
 
@@ -622,6 +657,24 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
             CourseAttendanceStatus attendanceStatus,
             Integer sessionNumber,
             UUID lessonUuid
+    ) {
+        syncAttendanceMark(scheduledInstanceUuid, classDefinitionUuid, studentUuid, classTitle, markedAt, attendanceStatus,
+                sessionNumber, lessonUuid, null, null, null);
+    }
+
+    @Override
+    public void syncAttendanceMark(
+            UUID scheduledInstanceUuid,
+            UUID classDefinitionUuid,
+            UUID studentUuid,
+            String classTitle,
+            LocalDateTime markedAt,
+            CourseAttendanceStatus attendanceStatus,
+            Integer sessionNumber,
+            UUID lessonUuid,
+            Boolean late,
+            Integer minutesAttended,
+            Integer sessionMinutes
     ) {
         if (scheduledInstanceUuid == null || classDefinitionUuid == null || studentUuid == null || attendanceStatus == null) {
             return;
@@ -679,15 +732,27 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
 
         List<UUID> effectiveRubricUuids = EffectiveRubrics.of(attendanceAssessment, attendanceLineItem);
         if (effectiveRubricUuids.isEmpty()) {
-            BigDecimal attendanceScore = attendanceStatus == CourseAttendanceStatus.ATTENDED
-                    ? ATTENDANCE_PRESENT_SCORE
-                    : ATTENDANCE_ABSENT_SCORE;
+            // The session's credit: present in full, late at the policy's late credit, minutes attended over the
+            // session's minutes when recorded. Under the minutes method the session weighs its length.
+            CourseAssessmentPolicies.Effective rules = assessmentPolicies.effective(courseUuid);
+            BigDecimal credit = attendanceCredit(rules, attendanceStatus, late, minutesAttended, sessionMinutes);
+            BigDecimal maxScore = rules.attendanceMethod() == AttendanceMethod.MINUTES && sessionMinutes != null && sessionMinutes > 0
+                    ? BigDecimal.valueOf(sessionMinutes).setScale(2, RoundingMode.HALF_UP)
+                    : ATTENDANCE_MAX_SCORE;
+            if (Boolean.TRUE.equals(attendanceAssessment.getPerLesson()) && attendanceStatus == CourseAttendanceStatus.ATTENDED) {
+                // The lesson keeps the best session: a partial credit never lowers a fuller one.
+                BigDecimal existing = lineItemScoreRepository.findByLineItemUuidAndEnrollmentUuid(attendanceLineItem.getUuid(), enrollment.getUuid())
+                        .map(CourseAssessmentLineItemScore::getPercentage).orElse(null);
+                if (existing != null && existing.compareTo(credit.multiply(ONE_HUNDRED)) >= 0) {
+                    return;
+                }
+            }
             saveLineItemScore(
                     attendanceLineItem,
                     enrollment.getUuid(),
-                    attendanceScore,
-                    ATTENDANCE_MAX_SCORE,
-                    buildAttendanceAutoScoreComment(attendanceStatus),
+                    maxScore.multiply(credit).setScale(2, RoundingMode.HALF_UP),
+                    maxScore,
+                    buildAttendanceAutoScoreComment(attendanceStatus, late, minutesAttended, sessionMinutes),
                     markedAt != null ? markedAt : LocalDateTime.now(ZoneOffset.UTC),
                     null,
                     null
@@ -784,6 +849,20 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
             UUID gradedByUuid,
             List<CourseAssessmentGradeRevision.Criterion> criteria
     ) {
+        return saveLineItemScore(lineItem, enrollmentUuid, scoreValue, maxScoreValue, comments, gradedAt, gradedByUuid, criteria, null);
+    }
+
+    private CourseAssessmentLineItemScore saveLineItemScore(
+            CourseAssessmentLineItem lineItem,
+            UUID enrollmentUuid,
+            BigDecimal scoreValue,
+            BigDecimal maxScoreValue,
+            String comments,
+            LocalDateTime gradedAt,
+            UUID gradedByUuid,
+            List<CourseAssessmentGradeRevision.Criterion> criteria,
+            LocalDateTime submittedAt
+    ) {
         CourseAssessmentLineItemScore score = lineItemScoreRepository
                 .findByLineItemUuidAndEnrollmentUuid(lineItem.getUuid(), enrollmentUuid)
                 .orElseGet(CourseAssessmentLineItemScore::new);
@@ -813,21 +892,36 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         score.setGradedByUuid(gradedByUuid);
         score.setExcused(Boolean.FALSE);
         score.setCriteriaGateFailed(Boolean.FALSE);
+        score.setSubmittedAt(submittedAt);
+        score.setLate(Boolean.FALSE);
+        score.setLatePenaltyPoints(null);
         applyScoreValues(score, scoreValue, maxScoreValue, lineItem.getMaxScore());
+        // Late work: submitted after the task's due date, the policy's points come off the percentage.
+        if (policy != null && policy.penalisesLateWork() && submittedAt != null && lineItem.getDueAt() != null
+                && submittedAt.isAfter(lineItem.getDueAt()) && score.getPercentage() != null) {
+            BigDecimal penalised = score.getPercentage().subtract(policy.latePenaltyPoints()).max(BigDecimal.ZERO)
+                    .setScale(2, RoundingMode.HALF_UP);
+            score.setPercentage(penalised);
+            score.setScore(score.getMaxScore().multiply(penalised).divide(ONE_HUNDRED, 2, RoundingMode.HALF_UP));
+            score.setLate(Boolean.TRUE);
+            score.setLatePenaltyPoints(policy.latePenaltyPoints());
+            score.setComments(appendNote(comments, "Submitted late: " + policy.latePenaltyPoints().stripTrailingZeros().toPlainString()
+                    + " points deducted"));
+        }
         if (policy != null && attempt > 1) {
             if (policy.capsReassessments() && score.getPercentage() != null
                     && score.getPercentage().compareTo(policy.reassessmentCapPercentage()) > 0) {
                 score.setPercentage(policy.reassessmentCapPercentage().setScale(2, RoundingMode.HALF_UP));
                 score.setScore(score.getMaxScore().multiply(policy.reassessmentCapPercentage())
                         .divide(ONE_HUNDRED, 2, RoundingMode.HALF_UP));
-                score.setComments(appendNote(comments, "Reassessment capped at " + policy.reassessmentCapPercentage().stripTrailingZeros().toPlainString() + "%"));
+                score.setComments(appendNote(score.getComments(), "Reassessment capped at " + policy.reassessmentCapPercentage().stripTrailingZeros().toPlainString() + "%"));
             }
             if (policy.selectedAttempt() == SelectedAttempt.BEST && previousPercentage != null
                     && score.getPercentage() != null && previousPercentage.compareTo(score.getPercentage()) > 0) {
                 score.setScore(previousScore);
                 score.setMaxScore(previousMax);
                 score.setPercentage(previousPercentage);
-                score.setComments(appendNote(comments, "Earlier attempt kept as the best"));
+                score.setComments(appendNote(score.getComments(), "Earlier attempt kept as the best"));
             }
         }
         CourseAssessmentLineItemScore saved = lineItemScoreRepository.save(score);
@@ -935,6 +1029,32 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         return attendanceStatus == CourseAttendanceStatus.ATTENDED
                 ? "Auto-scored from class attendance mark: attended"
                 : "Auto-scored from class attendance mark: absent";
+    }
+
+    private String buildAttendanceAutoScoreComment(CourseAttendanceStatus attendanceStatus, Boolean late,
+                                                   Integer minutesAttended, Integer sessionMinutes) {
+        String base = buildAttendanceAutoScoreComment(attendanceStatus);
+        if (attendanceStatus != CourseAttendanceStatus.ATTENDED) {
+            return base;
+        }
+        if (minutesAttended != null && sessionMinutes != null && sessionMinutes > 0) {
+            return base + " (" + minutesAttended + " of " + sessionMinutes + " minutes)";
+        }
+        return Boolean.TRUE.equals(late) ? base + " (late)" : base;
+    }
+
+    /** The share of a session a mark earns, 0 to 1: absent 0, present 1, late the policy's credit, minutes when recorded. */
+    static BigDecimal attendanceCredit(CourseAssessmentPolicies.Effective rules, CourseAttendanceStatus status,
+                                       Boolean late, Integer minutesAttended, Integer sessionMinutes) {
+        if (status != CourseAttendanceStatus.ATTENDED) {
+            return BigDecimal.ZERO;
+        }
+        if (minutesAttended != null && sessionMinutes != null && sessionMinutes > 0) {
+            BigDecimal fraction = BigDecimal.valueOf(Math.max(0, minutesAttended))
+                    .divide(BigDecimal.valueOf(sessionMinutes), 4, RoundingMode.HALF_UP);
+            return fraction.min(BigDecimal.ONE);
+        }
+        return Boolean.TRUE.equals(late) ? rules.lateCreditFraction() : BigDecimal.ONE;
     }
 
     private CourseAssessmentLineItemRubricEvaluationDTO buildRubricEvaluationDTO(
@@ -1411,7 +1531,8 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
             BigDecimal maxScoreValue,
             String comments,
             LocalDateTime gradedAt,
-            UUID gradedByUuid
+            UUID gradedByUuid,
+            LocalDateTime submittedAt
     ) {
         CourseAssessment assessment = courseAssessmentRepository.findByUuid(lineItem.getCourseAssessmentUuid())
                 .orElseThrow(() -> new ResourceNotFoundException(
@@ -1426,7 +1547,7 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
             return;
         }
 
-        saveLineItemScore(lineItem, enrollmentUuid, scoreValue, maxScoreValue, comments, gradedAt, gradedByUuid, null);
+        saveLineItemScore(lineItem, enrollmentUuid, scoreValue, maxScoreValue, comments, gradedAt, gradedByUuid, null, submittedAt);
         recalculateAssessmentForEnrollment(enrollmentUuid, assessment);
         recalculateCourseFinalGrade(enrollment.getCourseUuid(), enrollmentUuid);
     }
@@ -1787,9 +1908,9 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
 
         BigDecimal finalGrade = null;
         if (appliedWeightTotal.compareTo(BigDecimal.ZERO) > 0) {
-            finalGrade = weightedScoreTotal
-                    .divide(appliedWeightTotal, DIVISION_SCALE, RoundingMode.HALF_UP)
-                    .setScale(2, RoundingMode.HALF_UP);
+            // Rounded to the policy's decimal places.
+            finalGrade = assessmentPolicies.effective(courseUuid).round(weightedScoreTotal
+                    .divide(appliedWeightTotal, DIVISION_SCALE, RoundingMode.HALF_UP));
         }
 
         enrollment.setFinalGrade(finalGrade);

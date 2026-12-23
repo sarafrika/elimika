@@ -70,13 +70,21 @@ public record CourseAssessmentLineItemScoreDTO(
         LocalDateTime updatedDate,
 
         @JsonProperty(value = "updated_by", access = JsonProperty.Access.READ_ONLY)
-        String updatedBy
+        String updatedBy,
+
+        @Schema(description = "**[OPTIONAL]** When the work was submitted. After the task's due date, the policy's late penalty comes off the score.")
+        @JsonProperty("submitted_at")
+        LocalDateTime submittedAt,
+
+        @Schema(description = "**[READ-ONLY]** The work was late and the policy's late penalty was applied.", accessMode = Schema.AccessMode.READ_ONLY)
+        @JsonProperty(value = "late", access = JsonProperty.Access.READ_ONLY)
+        Boolean late
 ) {
 
     /** The same score recorded as given by this grader; the grader is never taken from a request body. */
     public CourseAssessmentLineItemScoreDTO withGrader(UUID graderUuid) {
         return new CourseAssessmentLineItemScoreDTO(uuid, lineItemUuid, enrollmentUuid, score, maxScore, percentage,
-                comments, gradedAt, graderUuid, createdDate, createdBy, updatedDate, updatedBy);
+                comments, gradedAt, graderUuid, createdDate, createdBy, updatedDate, updatedBy, submittedAt, late);
     }
 
     @JsonProperty(value = "grade_display", access = JsonProperty.Access.READ_ONLY)

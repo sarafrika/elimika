@@ -121,7 +121,8 @@ public class QuizGradingServiceImpl implements QuizGradingService {
                 null,
                 gradedAt,
                 null,
-                graded.getStatus()
+                graded.getStatus(),
+                graded.getSubmittedAt()
         );
 
         publishCompletionNotification(graded, quiz);

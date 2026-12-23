@@ -34,7 +34,10 @@ public class CourseAttendanceGradeBookListener {
                 event.markedAt(),
                 attendanceStatus,
                 event.sessionNumber(),
-                event.lessonUuid()
+                event.lessonUuid(),
+                event.late(),
+                event.minutesAttended(),
+                event.sessionMinutes()
         );
     }
 
