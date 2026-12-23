@@ -1,3 +1,17 @@
+# [2.209.0](https://github.com/sarafrika/elimika/compare/v2.208.0...v2.209.0) (2026-12-23)
+
+
+### Bug Fixes
+
+* **course:** a criterion update replaces its observable evidence, master weight and minimum rating as sent ([7925d40](https://github.com/sarafrika/elimika/commit/7925d401e6ef724342849e1860f598d1f3ba8bc7))
+
+
+### Features
+
+* **course:** assessment structure and task classification: component pass marks and must-pass, equal shares, work rules, task flags and the criterion gate ([7ac33fb](https://github.com/sarafrika/elimika/commit/7ac33fb5e16c0c019ab75a30f72c100c6d718bea))
+* **course:** evaluation step: criterion competency links, master weights and minimum ratings, derived task evidence, required sources ([c96a954](https://github.com/sarafrika/elimika/commit/c96a9540bb153dd8fd53dc99d9bceef9f8666d23))
+* **course:** outcomes with domain, conditions and standard; competencies at course level serving several outcomes, with codes, coverage and step readiness in the preview ([b6c8fb3](https://github.com/sarafrika/elimika/commit/b6c8fb3fc2009b76dc5bbfa2095b35a53a9d518f))
+
 # [2.208.0](https://github.com/sarafrika/elimika/compare/v2.207.0...v2.208.0) (2026-12-21)
 
 
