@@ -1,3 +1,10 @@
+# [2.210.0](https://github.com/sarafrika/elimika/compare/v2.209.0...v2.210.0) (2026-12-23)
+
+
+### Features
+
+* **course:** full assessment policy and named simulation scenarios ([711f16b](https://github.com/sarafrika/elimika/commit/711f16b0871d426df70614a39615ce66209c8332))
+
 # [2.209.0](https://github.com/sarafrika/elimika/compare/v2.208.0...v2.209.0) (2026-12-23)
 
 
