@@ -12,7 +12,6 @@ import apps.sarafrika.elimika.course.model.CourseAssessment;
 import apps.sarafrika.elimika.course.model.CourseAssessmentLineItem;
 import apps.sarafrika.elimika.course.model.CourseAssessmentLineItemCriterion;
 import apps.sarafrika.elimika.course.model.CourseAssessmentLineItemEvidence;
-import apps.sarafrika.elimika.course.model.CourseLearningOutcome;
 import apps.sarafrika.elimika.course.model.CourseLearningOutcomeCompetency;
 import apps.sarafrika.elimika.course.model.CourseRubricAssociation;
 import apps.sarafrika.elimika.course.repository.AssessmentRubricRepository;
@@ -21,7 +20,6 @@ import apps.sarafrika.elimika.course.repository.CourseAssessmentLineItemEvidence
 import apps.sarafrika.elimika.course.repository.CourseAssessmentLineItemRepository;
 import apps.sarafrika.elimika.course.repository.CourseAssessmentRepository;
 import apps.sarafrika.elimika.course.repository.CourseLearningOutcomeCompetencyRepository;
-import apps.sarafrika.elimika.course.repository.CourseLearningOutcomeRepository;
 import apps.sarafrika.elimika.course.repository.CourseRubricAssociationRepository;
 import apps.sarafrika.elimika.shared.exceptions.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
@@ -46,7 +44,6 @@ public class CourseRubricUpgrade {
 
     private final AssessmentRubricRepository rubricRepository;
     private final RubricVersions rubricVersions;
-    private final CourseLearningOutcomeRepository outcomeRepository;
     private final CourseLearningOutcomeCompetencyRepository competencyRepository;
     private final CourseAssessmentRepository assessmentRepository;
     private final CourseAssessmentLineItemRepository lineItemRepository;
@@ -67,14 +64,10 @@ public class CourseRubricUpgrade {
         Map<UUID, UUID> criteria = rubricVersions.mapCriteria(from.getUuid(), to.getUuid());
 
         int competencies = 0;
-        List<UUID> outcomes = outcomeRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(courseUuid).stream()
-                .map(CourseLearningOutcome::getUuid).toList();
-        if (!outcomes.isEmpty()) {
-            for (CourseLearningOutcomeCompetency competency : competencyRepository.findByOutcomeUuidInOrderByDisplayOrderAscIdAsc(outcomes)) {
-                if (swap(competency.getRubricUuids(), from.getUuid(), to.getUuid())) {
-                    competencyRepository.save(competency);
-                    competencies++;
-                }
+        for (CourseLearningOutcomeCompetency competency : competencyRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(courseUuid)) {
+            if (swap(competency.getRubricUuids(), from.getUuid(), to.getUuid())) {
+                competencyRepository.save(competency);
+                competencies++;
             }
         }
 

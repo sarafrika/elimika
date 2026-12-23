@@ -20,7 +20,12 @@ public record CourseAssessmentPreviewDTO(
         @JsonProperty("component_weight_total") BigDecimal componentWeightTotal,
         @JsonProperty("competencies") List<Competency> competencies,
         @JsonProperty("issues") List<Issue> issues,
-        @Schema(description = "True when no issue is an error.")
+        @Schema(description = "Each builder step's readiness, in builder order")
+        @JsonProperty("steps") List<Step> steps,
+        @Schema(description = "Steps in the valid states, over the steps counted")
+        @JsonProperty("valid_steps") int validSteps,
+        @JsonProperty("total_steps") int totalSteps,
+        @Schema(description = "True when no issue is an error: the configuration can be published.")
         @JsonProperty("ready") boolean ready
 ) {
     @Schema(name = "CourseAssessmentPreviewComponent")
@@ -55,8 +60,12 @@ public record CourseAssessmentPreviewDTO(
     @Schema(name = "CourseAssessmentPreviewCompetency")
     public record Competency(
             @JsonProperty("uuid") UUID uuid,
+            @Schema(description = "CMP-nn")
+            @JsonProperty("code") String code,
             @JsonProperty("name") String name,
-            @JsonProperty("outcome_description") String outcomeDescription,
+            @Schema(description = "Codes of the outcomes the competency serves, e.g. CLO-01, CLO-03")
+            @JsonProperty("outcome_codes") List<String> outcomeCodes,
+            @JsonProperty("outcome_uuids") List<UUID> outcomeUuids,
             @JsonProperty("attainment_threshold_percentage") BigDecimal attainmentThresholdPercentage,
             @JsonProperty("minimum_qualifying_tasks") int minimumQualifyingTasks,
             @JsonProperty("evidence_aggregation") CompetencyEvidenceAggregation evidenceAggregation,
@@ -64,6 +73,8 @@ public record CourseAssessmentPreviewDTO(
             @JsonProperty("final_evidence_required") boolean finalEvidenceRequired,
             @Schema(description = "Tasks that feed the competency, with how many evidence rows each contributes.")
             @JsonProperty("tasks") List<CompetencyTask> tasks,
+            @Schema(description = "Distinct tasks that feed the competency evidence; planned coverage, not attainment")
+            @JsonProperty("planned_tasks") int plannedTasks,
             @JsonProperty("final_evidence_mapped") boolean finalEvidenceMapped,
             @Schema(description = "Enough tasks (and final evidence, when required) are mapped for the competency to be decidable.")
             @JsonProperty("coverage_ok") boolean coverageOk
@@ -87,7 +98,22 @@ public record CourseAssessmentPreviewDTO(
             @JsonProperty("message") String message,
             @Schema(description = "component, task, competency, lesson, rubric or policy.")
             @JsonProperty("subject_type") String subjectType,
-            @JsonProperty("subject_uuid") UUID subjectUuid
+            @JsonProperty("subject_uuid") UUID subjectUuid,
+            @Schema(description = "The builder step where this is fixed: course, outcomes, competencies, evaluation, structure, lessons, tasks or policy")
+            @JsonProperty("step") String step
+    ) {
+    }
+
+    /** One builder step's readiness, from the issues tagged with it. */
+    @Schema(name = "CourseAssessmentPreviewStep")
+    public record Step(
+            @Schema(description = "course, outcomes, competencies, evaluation, structure, lessons, tasks or policy")
+            @JsonProperty("key") String key,
+            @Schema(description = "not_started, needs_fixing, valid_with_notes or valid")
+            @JsonProperty("state") String state,
+            @JsonProperty("errors") int errors,
+            @JsonProperty("warnings") int warnings,
+            @JsonProperty("notes") int notes
     ) {
     }
 }

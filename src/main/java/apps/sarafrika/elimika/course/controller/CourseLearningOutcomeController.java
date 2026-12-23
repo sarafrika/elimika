@@ -1,6 +1,6 @@
 package apps.sarafrika.elimika.course.controller;
 
-import apps.sarafrika.elimika.course.dto.CourseLearningOutcomeDTO;
+import apps.sarafrika.elimika.course.dto.CourseLearningOutcomesDTO;
 import apps.sarafrika.elimika.course.dto.CourseLearningOutcomesRequest;
 import apps.sarafrika.elimika.course.service.CourseLearningOutcomeService;
 import apps.sarafrika.elimika.shared.dto.ApiResponse;
@@ -17,18 +17,18 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
 import java.util.UUID;
 
 /**
- * A course's learning outcomes, edited as one ordered list in the course editor. Each links a competency
- * and the rubrics that evidence it; those rubrics are the ones assessment components may attach.
+ * A course's learning outcomes and competencies, edited as two ordered lists in the course builder. A
+ * competency serves one or more outcomes and links the rubrics that evidence it; those rubrics are the
+ * ones assessment components may attach.
  */
 @RestController
 @RequestMapping(CourseLearningOutcomeController.API_ROOT_PATH)
 @RequiredArgsConstructor
 @Tag(name = "Course Learning Outcomes",
-        description = "Outcomes of a course, each linked to a competency and the rubrics that evidence it")
+        description = "Outcomes of a course and the competencies that show them, with the rubrics that evidence each")
 public class CourseLearningOutcomeController {
 
     public static final String API_ROOT_PATH = "/api/v1/courses";
@@ -37,9 +37,11 @@ public class CourseLearningOutcomeController {
 
     @Operation(
             operationId = "getCourseLearningOutcomes",
-            summary = "List a course's learning outcomes",
+            summary = "List a course's learning outcomes and competencies",
             description = """
-                    In display order. Readable by anyone who can read the course; a course the caller may not read
+                    Two lists in display order: outcomes (code, statement, learning domain, conditions, performance
+                    standard) and competencies (code, name, description, level, the outcomes each serves, its rubrics
+                    and attainment rules). Readable by anyone who can read the course; a course the caller may not read
                     answers 404. Anonymous visitors may read the outcomes of a public course (published, active,
                     admin-approved).
 
@@ -47,7 +49,7 @@ public class CourseLearningOutcomeController {
                     list from the draft course (`draft_course_uuid` on the pending edit).
                     """)
     @GetMapping("/{uuid}/learning-outcomes")
-    public ResponseEntity<ApiResponse<List<CourseLearningOutcomeDTO>>> getLearningOutcomes(@PathVariable UUID uuid) {
+    public ResponseEntity<ApiResponse<CourseLearningOutcomesDTO>> getLearningOutcomes(@PathVariable UUID uuid) {
         return ResponseEntity.ok(ApiResponse.success(
                 courseLearningOutcomeService.getOutcomes(uuid), "Course learning outcomes retrieved successfully"));
     }
@@ -72,7 +74,7 @@ public class CourseLearningOutcomeController {
                     """)
     @PreAuthorize("@courseSecurityService.isCourseOwner(#uuid)")
     @PutMapping("/{uuid}/learning-outcomes")
-    public ResponseEntity<ApiResponse<List<CourseLearningOutcomeDTO>>> replaceLearningOutcomes(
+    public ResponseEntity<ApiResponse<CourseLearningOutcomesDTO>> replaceLearningOutcomes(
             @PathVariable UUID uuid,
             @Valid @RequestBody CourseLearningOutcomesRequest request) {
         return ResponseEntity.ok(ApiResponse.success(

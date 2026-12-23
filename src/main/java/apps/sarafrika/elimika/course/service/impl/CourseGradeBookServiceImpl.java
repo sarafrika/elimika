@@ -2222,12 +2222,7 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
     }
 
     private Set<UUID> courseCompetencyUuids(UUID courseUuid) {
-        List<UUID> outcomes = learningOutcomeRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(courseUuid).stream()
-                .map(CourseLearningOutcome::getUuid).toList();
-        if (outcomes.isEmpty()) {
-            return Set.of();
-        }
-        return learningOutcomeCompetencyRepository.findByOutcomeUuidInOrderByDisplayOrderAscIdAsc(outcomes).stream()
+        return learningOutcomeCompetencyRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(courseUuid).stream()
                 .map(CourseLearningOutcomeCompetency::getUuid).collect(Collectors.toSet());
     }
 

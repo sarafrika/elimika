@@ -34,6 +34,9 @@ import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Set;
+import java.util.Locale;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -54,6 +57,11 @@ import java.util.stream.Collectors;
 public class CourseAssessmentPreview {
 
     private static final BigDecimal ONE_HUNDRED = new BigDecimal("100.00");
+    /** Builder steps, in builder order; each issue names the one where it is fixed. */
+    public static final String COURSE = "course", OUTCOMES = "outcomes", COMPETENCIES = "competencies", EVALUATION = "evaluation",
+            STRUCTURE = "structure", LESSONS = "lessons", TASKS = "tasks", POLICY = "policy";
+    /** Outcome statements that open with these are hard to observe. */
+    private static final Set<String> WEAK_VERBS = Set.of("understand", "know", "learn", "appreciate", "be");
 
     private final CourseAssessmentRepository assessmentRepository;
     private final CourseAssessmentLineItemRepository lineItemRepository;
@@ -97,55 +105,55 @@ public class CourseAssessmentPreview {
                         Boolean.TRUE.equals(item.getMandatoryPass()), item.getPassMarkPercentage()));
                 if (weighted) {
                     if (item.getWeightPercentage() == null || item.getWeightPercentage().signum() <= 0) {
-                        issues.add(error("TASK_WEIGHT_MISSING", "\"" + item.getTitle() + "\" has no weight under the weighted component \"" + assessment.getTitle() + "\"", "task", item.getUuid()));
+                        issues.add(error("TASK_WEIGHT_MISSING", "\"" + item.getTitle() + "\" has no weight under the weighted component \"" + assessment.getTitle() + "\"", "task", item.getUuid(), STRUCTURE));
                     } else {
                         taskTotal = taskTotal.add(item.getWeightPercentage());
                     }
                 }
                 if (rubrics.isEmpty() && !attendance && (item.getMaxScore() == null || item.getMaxScore().signum() <= 0)) {
-                    issues.add(error("TASK_NO_SCALE", "\"" + item.getTitle() + "\" has neither a rubric nor a maximum score", "task", item.getUuid()));
+                    issues.add(error("TASK_NO_SCALE", "\"" + item.getTitle() + "\" has neither a rubric nor a maximum score", "task", item.getUuid(), TASKS));
                 }
                 for (UUID rubricUuid : rubrics) {
                     AssessmentRubric rubric = loaded.rubrics.get(rubricUuid);
                     if (rubric == null) {
-                        issues.add(error("RUBRIC_MISSING", "\"" + item.getTitle() + "\" marks against a rubric that no longer exists", "task", item.getUuid()));
+                        issues.add(error("RUBRIC_MISSING", "\"" + item.getTitle() + "\" marks against a rubric that no longer exists", "task", item.getUuid(), TASKS));
                         continue;
                     }
                     if (rubricCriteriaRepository.findByRubricUuidOrderByDisplayOrderAsc(rubricUuid).isEmpty()
                             || scoringLevelRepository.findByRubricUuidOrderByLevelOrder(rubricUuid).isEmpty()) {
-                        issues.add(error("RUBRIC_INCOMPLETE", "Rubric \"" + rubric.getTitle() + "\" (used by \"" + item.getTitle() + "\") has no criteria or no scoring levels", "rubric", rubricUuid));
+                        issues.add(error("RUBRIC_INCOMPLETE", "Rubric \"" + rubric.getTitle() + "\" (used by \"" + item.getTitle() + "\") has no criteria or no scoring levels", "rubric", rubricUuid, EVALUATION));
                     }
                     if (rubric.getSupersededByUuid() != null) {
-                        issues.add(warning("RUBRIC_OUTDATED", "\"" + item.getTitle() + "\" marks against \"" + rubric.getTitle() + "\" v" + RubricVersions.versionOf(rubric) + " while a newer version exists", "rubric", rubricUuid));
+                        issues.add(warning("RUBRIC_OUTDATED", "\"" + item.getTitle() + "\" marks against \"" + rubric.getTitle() + "\" v" + RubricVersions.versionOf(rubric) + " while a newer version exists", "rubric", rubricUuid, TASKS));
                     }
                 }
                 if (Boolean.TRUE.equals(item.getMandatoryPass()) && effective.taskPassMark(item.getPassMarkPercentage()) == null) {
-                    issues.add(warning("MUST_PASS_NO_MARK", "\"" + item.getTitle() + "\" must be passed but has no pass mark, and the course has none either", "task", item.getUuid()));
+                    issues.add(warning("MUST_PASS_NO_MARK", "\"" + item.getTitle() + "\" must be passed but has no pass mark, and the course has none either", "task", item.getUuid(), TASKS));
                 }
             }
             if (Boolean.TRUE.equals(assessment.getIsRequired()) && items.isEmpty() && !attendance) {
-                issues.add(error("COMPONENT_EMPTY", "Required component \"" + assessment.getTitle() + "\" has no tasks", "component", assessment.getUuid()));
+                issues.add(error("COMPONENT_EMPTY", "Required component \"" + assessment.getTitle() + "\" has no tasks", "component", assessment.getUuid(), STRUCTURE));
             }
             if (weighted && taskTotal != null && !items.isEmpty() && taskTotal.setScale(2, RoundingMode.HALF_UP).compareTo(ONE_HUNDRED) != 0) {
-                issues.add(error("TASK_WEIGHTS_UNBALANCED", "Tasks under \"" + assessment.getTitle() + "\" weigh " + plain(taskTotal) + "%, not 100%", "component", assessment.getUuid()));
+                issues.add(error("TASK_WEIGHTS_UNBALANCED", "Tasks under \"" + assessment.getTitle() + "\" weigh " + plain(taskTotal) + "%, not 100%", "component", assessment.getUuid(), STRUCTURE));
             }
             components.add(new CourseAssessmentPreviewDTO.Component(assessment.getUuid(), assessment.getTitle(), assessment.getWeightPercentage(),
                     assessment.getAggregationStrategy(), Boolean.TRUE.equals(assessment.getIsRequired()), attendance, tasks, taskTotal));
         }
         if (loaded.assessments.isEmpty()) {
-            issues.add(error("NO_COMPONENTS", "The course has no assessment components", "course", courseUuid));
+            issues.add(error("NO_COMPONENTS", "The course has no assessment components", "course", courseUuid, STRUCTURE));
         } else if (componentTotal.setScale(2, RoundingMode.HALF_UP).compareTo(ONE_HUNDRED) != 0) {
-            issues.add(error("COMPONENT_WEIGHTS_UNBALANCED", "Component weights add up to " + plain(componentTotal) + "%, not 100%", "course", courseUuid));
+            issues.add(error("COMPONENT_WEIGHTS_UNBALANCED", "Component weights add up to " + plain(componentTotal) + "%, not 100%", "course", courseUuid, STRUCTURE));
         }
         boolean hasAttendance = loaded.assessments.stream().anyMatch(a -> Boolean.TRUE.equals(a.getSyncClassAttendance()));
         if (effective.minimumAttendancePercentage() != null && !hasAttendance) {
-            issues.add(warning("ATTENDANCE_GATE_NO_COMPONENT", "The policy sets a minimum attendance but the course has no attendance component", "policy", courseUuid));
+            issues.add(warning("ATTENDANCE_GATE_NO_COMPONENT", "The policy sets a minimum attendance but the course has no attendance component", "policy", courseUuid, POLICY));
         }
         if (!Boolean.TRUE.equals(policy.saved())) {
-            issues.add(warning("POLICY_DEFAULT", "No assessment policy saved: only the pass mark applies", "policy", courseUuid));
+            issues.add(warning("POLICY_DEFAULT", "No assessment policy saved: only the pass mark applies", "policy", courseUuid, POLICY));
         }
         if (effective.passMarkPercentage() == null) {
-            issues.add(warning("NO_PASS_MARK", "The course has no pass mark: any graded result passes", "policy", courseUuid));
+            issues.add(warning("NO_PASS_MARK", "The course has no pass mark: any graded result passes", "policy", courseUuid, POLICY));
         }
 
         // Lessons without a task.
@@ -153,45 +161,107 @@ public class CourseAssessmentPreview {
             boolean covered = loaded.itemsByAssessment.values().stream().flatMap(List::stream)
                     .anyMatch(item -> lesson.getUuid().equals(item.getLessonUuid()));
             if (!covered) {
-                issues.add(warning("LESSON_NO_TASK", "Lesson " + lesson.getLessonNumber() + " \"" + lesson.getTitle() + "\" has no graded task", "lesson", lesson.getUuid()));
+                issues.add(warning("LESSON_NO_TASK", "Lesson " + lesson.getLessonNumber() + " \"" + lesson.getTitle() + "\" has no graded task", "lesson", lesson.getUuid(), TASKS));
             }
         }
 
-        // Competency coverage.
+        // Competency coverage: planned evidence, not learner attainment.
         List<CourseAssessmentPreviewDTO.Competency> competencies = new ArrayList<>();
+        Set<UUID> outcomesWithEvidence = new HashSet<>();
+        Set<UUID> outcomesWithCompetency = new HashSet<>();
+        for (CourseLearningOutcomeCompetency competency : loaded.competencies) {
+            Map<UUID, List<CourseAssessmentLineItemEvidence>> byItem = loaded.evidenceByCompetency.getOrDefault(competency.getUuid(), List.of())
+                    .stream().filter(row -> loaded.itemsByUuid.containsKey(row.getLineItemUuid()))
+                    .collect(Collectors.groupingBy(CourseAssessmentLineItemEvidence::getLineItemUuid, LinkedHashMap::new, Collectors.toList()));
+            List<CourseAssessmentPreviewDTO.CompetencyTask> tasks = byItem.entrySet().stream()
+                    .map(entry -> new CourseAssessmentPreviewDTO.CompetencyTask(entry.getKey(), loaded.itemsByUuid.get(entry.getKey()).getTitle(),
+                            entry.getValue().size(), entry.getValue().stream().anyMatch(row -> Boolean.TRUE.equals(row.getCountsAsFinal()))))
+                    .toList();
+            boolean finalMapped = tasks.stream().anyMatch(CourseAssessmentPreviewDTO.CompetencyTask::finalEvidence);
+            int minimum = competency.getMinimumQualifyingTasks() == null ? 1 : competency.getMinimumQualifyingTasks();
+            boolean coverageOk = tasks.size() >= minimum && (!Boolean.TRUE.equals(competency.getFinalEvidenceRequired()) || finalMapped);
+            List<CourseLearningOutcome> served = loaded.outcomes.stream().filter(o -> competency.servesOutcome(o.getUuid())).toList();
+            served.forEach(o -> outcomesWithCompetency.add(o.getUuid()));
+            if (!tasks.isEmpty()) {
+                served.forEach(o -> outcomesWithEvidence.add(o.getUuid()));
+            }
+            if (served.isEmpty()) {
+                issues.add(error("COMPETENCY_NO_OUTCOME", "Competency \"" + competency.getName() + "\" serves no learning outcome", "competency", competency.getUuid(), COMPETENCIES));
+            }
+            if (tasks.isEmpty()) {
+                issues.add(Boolean.TRUE.equals(competency.getRequiredForCompletion())
+                        ? error("COMPETENCY_UNMAPPED", "Competency \"" + competency.getName() + "\" is required to pass but no task feeds it evidence", "competency", competency.getUuid(), COMPETENCIES)
+                        : warning("COMPETENCY_UNMAPPED", "Competency \"" + competency.getName() + "\" has no evidence mapped", "competency", competency.getUuid(), COMPETENCIES));
+            } else if (tasks.size() < minimum) {
+                issues.add(error("COMPETENCY_TOO_FEW_TASKS", "Competency \"" + competency.getName() + "\" needs " + minimum + " qualifying tasks but only " + tasks.size() + " feed it", "competency", competency.getUuid(), COMPETENCIES));
+            } else if (Boolean.TRUE.equals(competency.getFinalEvidenceRequired()) && !finalMapped) {
+                issues.add(error("COMPETENCY_NO_FINAL", "Competency \"" + competency.getName() + "\" requires final evidence but no mapped evidence is marked final", "competency", competency.getUuid(), COMPETENCIES));
+            }
+            competencies.add(new CourseAssessmentPreviewDTO.Competency(competency.getUuid(), competency.getCode(), competency.getName(),
+                    served.stream().map(CourseLearningOutcome::getCode).toList(), served.stream().map(CourseLearningOutcome::getUuid).toList(),
+                    competency.getAttainmentThresholdPercentage(), minimum, competency.getEvidenceAggregation(),
+                    Boolean.TRUE.equals(competency.getRequiredForCompletion()), Boolean.TRUE.equals(competency.getFinalEvidenceRequired()),
+                    tasks, tasks.size(), finalMapped, coverageOk));
+        }
+        // Outcomes: each needs a competency with planned evidence; the rest are content notes.
+        Map<String, List<CourseLearningOutcome>> byStandard = new HashMap<>();
         for (CourseLearningOutcome outcome : loaded.outcomes) {
-            for (CourseLearningOutcomeCompetency competency : loaded.competenciesByOutcome.getOrDefault(outcome.getUuid(), List.of())) {
-                Map<UUID, List<CourseAssessmentLineItemEvidence>> byItem = loaded.evidenceByCompetency.getOrDefault(competency.getUuid(), List.of())
-                        .stream().filter(row -> loaded.itemsByUuid.containsKey(row.getLineItemUuid()))
-                        .collect(Collectors.groupingBy(CourseAssessmentLineItemEvidence::getLineItemUuid, LinkedHashMap::new, Collectors.toList()));
-                List<CourseAssessmentPreviewDTO.CompetencyTask> tasks = byItem.entrySet().stream()
-                        .map(entry -> new CourseAssessmentPreviewDTO.CompetencyTask(entry.getKey(), loaded.itemsByUuid.get(entry.getKey()).getTitle(),
-                                entry.getValue().size(), entry.getValue().stream().anyMatch(row -> Boolean.TRUE.equals(row.getCountsAsFinal()))))
-                        .toList();
-                boolean finalMapped = tasks.stream().anyMatch(CourseAssessmentPreviewDTO.CompetencyTask::finalEvidence);
-                int minimum = competency.getMinimumQualifyingTasks() == null ? 1 : competency.getMinimumQualifyingTasks();
-                boolean coverageOk = tasks.size() >= minimum && (!Boolean.TRUE.equals(competency.getFinalEvidenceRequired()) || finalMapped);
-                if (tasks.isEmpty()) {
-                    issues.add(Boolean.TRUE.equals(competency.getRequiredForCompletion())
-                            ? error("COMPETENCY_UNMAPPED", "Competency \"" + competency.getName() + "\" is required to pass but no task feeds it evidence", "competency", competency.getUuid())
-                            : warning("COMPETENCY_UNMAPPED", "Competency \"" + competency.getName() + "\" has no evidence mapped", "competency", competency.getUuid()));
-                } else if (tasks.size() < minimum) {
-                    issues.add(error("COMPETENCY_TOO_FEW_TASKS", "Competency \"" + competency.getName() + "\" needs " + minimum + " qualifying tasks but only " + tasks.size() + " feed it", "competency", competency.getUuid()));
-                } else if (Boolean.TRUE.equals(competency.getFinalEvidenceRequired()) && !finalMapped) {
-                    issues.add(error("COMPETENCY_NO_FINAL", "Competency \"" + competency.getName() + "\" requires final evidence but no mapped evidence is marked final", "competency", competency.getUuid()));
-                }
-                competencies.add(new CourseAssessmentPreviewDTO.Competency(competency.getUuid(), competency.getName(), outcome.getDescription(),
-                        competency.getAttainmentThresholdPercentage(), minimum, competency.getEvidenceAggregation(),
-                        Boolean.TRUE.equals(competency.getRequiredForCompletion()), Boolean.TRUE.equals(competency.getFinalEvidenceRequired()),
-                        tasks, finalMapped, coverageOk));
+            if (outcome.getPerformanceStandard() != null && !outcome.getPerformanceStandard().isBlank()) {
+                byStandard.computeIfAbsent(outcome.getPerformanceStandard().trim().toLowerCase(Locale.ROOT), k -> new ArrayList<>()).add(outcome);
+            }
+        }
+        for (CourseLearningOutcome outcome : loaded.outcomes) {
+            String label = outcome.getCode() == null ? "Outcome" : outcome.getCode();
+            if (!outcomesWithCompetency.contains(outcome.getUuid())) {
+                issues.add(error("OUTCOME_UNCOVERED", label + " \"" + outcome.getDescription() + "\" has no competency, so it cannot be assessed", "outcome", outcome.getUuid(), OUTCOMES));
+            } else if (!outcomesWithEvidence.contains(outcome.getUuid())) {
+                issues.add(error("OUTCOME_UNCOVERED", label + " \"" + outcome.getDescription() + "\" has no competency with evidence from a task", "outcome", outcome.getUuid(), OUTCOMES));
+            }
+            String verb = firstWord(outcome.getDescription());
+            if (WEAK_VERBS.contains(verb)) {
+                issues.add(note("OUTCOME_WEAK_VERB", label + " starts with \"" + verb + "\", which is hard to observe. Try an action such as perform, identify or play", "outcome", outcome.getUuid(), OUTCOMES));
+            }
+            if (outcome.getPerformanceStandard() == null || outcome.getPerformanceStandard().isBlank()) {
+                issues.add(note("OUTCOME_NO_STANDARD", label + " has no performance standard", "outcome", outcome.getUuid(), OUTCOMES));
+            } else if (byStandard.get(outcome.getPerformanceStandard().trim().toLowerCase(Locale.ROOT)).size() > 1) {
+                issues.add(note("OUTCOME_SHARED_STANDARD", label + " shares its performance standard with another outcome. Say what good performance looks like for this one", "outcome", outcome.getUuid(), OUTCOMES));
+            }
+            if (outcome.getLearningDomain() == null) {
+                issues.add(note("OUTCOME_NO_DOMAIN", label + " has no learning domain", "outcome", outcome.getUuid(), OUTCOMES));
             }
         }
         if (loaded.outcomes.isEmpty()) {
-            issues.add(warning("NO_OUTCOMES", "The course has no learning outcomes or competencies", "course", courseUuid));
+            issues.add(warning("NO_OUTCOMES", "The course has no learning outcomes", "course", courseUuid, OUTCOMES));
         }
-
+        if (loaded.competencies.isEmpty()) {
+            issues.add(warning("NO_COMPETENCIES", "The course has no competencies", "course", courseUuid, COMPETENCIES));
+        }
+        // Step readiness. A step nobody has started is a to-do, not a failure.
+        Map<String, Boolean> started = new LinkedHashMap<>();
+        started.put(COURSE, true);
+        started.put(OUTCOMES, !loaded.outcomes.isEmpty());
+        started.put(COMPETENCIES, !loaded.competencies.isEmpty());
+        started.put(EVALUATION, loaded.competencies.stream().anyMatch(c -> !c.getRubricUuids().isEmpty()) || !loaded.rubrics.isEmpty());
+        started.put(STRUCTURE, !loaded.assessments.isEmpty());
+        started.put(LESSONS, !loaded.lessons.isEmpty());
+        started.put(TASKS, !loaded.itemsByUuid.isEmpty());
+        started.put(POLICY, Boolean.TRUE.equals(policy.saved()));
+        List<CourseAssessmentPreviewDTO.Step> steps = new ArrayList<>();
+        int valid = 0;
+        for (Map.Entry<String, Boolean> entry : started.entrySet()) {
+            String key = entry.getKey();
+            int errors = (int) issues.stream().filter(i -> key.equals(i.step()) && "error".equals(i.severity())).count();
+            int warnings = (int) issues.stream().filter(i -> key.equals(i.step()) && "warning".equals(i.severity())).count();
+            int notes = (int) issues.stream().filter(i -> key.equals(i.step()) && "note".equals(i.severity())).count();
+            String state = !entry.getValue() && errors + warnings > 0 ? "not_started"
+                    : errors > 0 ? "needs_fixing" : notes > 0 ? "valid_with_notes" : "valid";
+            if (state.startsWith("valid")) {
+                valid++;
+            }
+            steps.add(new CourseAssessmentPreviewDTO.Step(key, state, errors, warnings, notes));
+        }
         boolean ready = issues.stream().noneMatch(issue -> "error".equals(issue.severity()));
-        return new CourseAssessmentPreviewDTO(courseUuid, policy, components, componentTotal, competencies, issues, ready);
+        return new CourseAssessmentPreviewDTO(courseUuid, policy, components, componentTotal, competencies, issues, steps, valid, steps.size(), ready);
     }
 
     // --------------------------------------------------------------- simulation
@@ -276,19 +346,17 @@ public class CourseAssessmentPreview {
         // Competencies: a task's percentage stands for every criterion rating on it.
         List<CourseCompetencyAttainmentDTO> competencies = new ArrayList<>();
         LocalDateTime now = LocalDateTime.now();
-        for (CourseLearningOutcome outcome : loaded.outcomes) {
-            for (CourseLearningOutcomeCompetency competency : loaded.competenciesByOutcome.getOrDefault(outcome.getUuid(), List.of())) {
-                List<CourseCompetencyAttainmentDTO.Evidence> pieces = new ArrayList<>();
-                for (CourseAssessmentLineItemEvidence row : loaded.evidenceByCompetency.getOrDefault(competency.getUuid(), List.of())) {
-                    CourseAssessmentLineItem item = loaded.itemsByUuid.get(row.getLineItemUuid());
-                    if (item == null) {
-                        continue;
-                    }
-                    pieces.add(new CourseCompetencyAttainmentDTO.Evidence(item.getUuid(), item.getTitle(), row.getRubricUuid(), row.getCriteriaUuid(),
-                            null, row.getEvidenceWeight(), row.getCountsAsFinal(), taskPct.get(item.getUuid()), now));
+        for (CourseLearningOutcomeCompetency competency : loaded.competencies) {
+            List<CourseCompetencyAttainmentDTO.Evidence> pieces = new ArrayList<>();
+            for (CourseAssessmentLineItemEvidence row : loaded.evidenceByCompetency.getOrDefault(competency.getUuid(), List.of())) {
+                CourseAssessmentLineItem item = loaded.itemsByUuid.get(row.getLineItemUuid());
+                if (item == null) {
+                    continue;
                 }
-                competencies.add(CompetencyAttainmentService.decide(outcome, competency, pieces));
+                pieces.add(new CourseCompetencyAttainmentDTO.Evidence(item.getUuid(), item.getTitle(), row.getRubricUuid(), row.getCriteriaUuid(),
+                        null, row.getEvidenceWeight(), row.getCountsAsFinal(), taskPct.get(item.getUuid()), now));
             }
+            competencies.add(CompetencyAttainmentService.decide(CompetencyAttainmentService.outcomesOf(loaded.outcomes, competency), competency, pieces));
         }
         if (result == CourseResultStatus.PASSED) {
             List<String> unattained = competencies.stream()
@@ -310,7 +378,7 @@ public class CourseAssessmentPreview {
     private record Loaded(List<CourseAssessment> assessments, Map<UUID, List<CourseAssessmentLineItem>> itemsByAssessment,
                           Map<UUID, CourseAssessmentLineItem> itemsByUuid, Map<UUID, List<CourseAssessmentLineItemCriterion>> criteriaByItem,
                           Map<UUID, List<CourseAssessmentLineItemEvidence>> evidenceByItem, Map<UUID, List<CourseAssessmentLineItemEvidence>> evidenceByCompetency,
-                          List<CourseLearningOutcome> outcomes, Map<UUID, List<CourseLearningOutcomeCompetency>> competenciesByOutcome,
+                          List<CourseLearningOutcome> outcomes, List<CourseLearningOutcomeCompetency> competencies,
                           List<Lesson> lessons, Map<UUID, Integer> lessonNumbers, Map<UUID, AssessmentRubric> rubrics) {
     }
 
@@ -332,9 +400,7 @@ public class CourseAssessmentPreview {
         List<CourseAssessmentLineItemEvidence> evidence = itemUuids.isEmpty() ? List.of()
                 : evidenceRepository.findByLineItemUuidInOrderByDisplayOrderAscIdAsc(itemUuids);
         List<CourseLearningOutcome> outcomes = outcomeRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(courseUuid);
-        Map<UUID, List<CourseLearningOutcomeCompetency>> competenciesByOutcome = outcomes.isEmpty() ? Map.of()
-                : competencyRepository.findByOutcomeUuidInOrderByDisplayOrderAscIdAsc(outcomes.stream().map(CourseLearningOutcome::getUuid).toList()).stream()
-                .collect(Collectors.groupingBy(CourseLearningOutcomeCompetency::getOutcomeUuid));
+        List<CourseLearningOutcomeCompetency> competencies = competencyRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(courseUuid);
         List<Lesson> lessons = lessonRepository.findByCourseUuidOrderByLessonNumberAsc(courseUuid).stream()
                 .filter(lesson -> !Boolean.FALSE.equals(lesson.getActive())).toList();
         List<UUID> rubricUuids = new ArrayList<>();
@@ -349,16 +415,29 @@ public class CourseAssessmentPreview {
         return new Loaded(assessments, itemsByAssessment, itemsByUuid, criteriaByItem,
                 evidence.stream().collect(Collectors.groupingBy(CourseAssessmentLineItemEvidence::getLineItemUuid)),
                 evidence.stream().collect(Collectors.groupingBy(CourseAssessmentLineItemEvidence::getCompetencyUuid)),
-                outcomes, competenciesByOutcome, lessons,
+                outcomes, competencies, lessons,
                 lessons.stream().collect(Collectors.toMap(Lesson::getUuid, Lesson::getLessonNumber, (a, b) -> a)), rubrics);
     }
 
-    private static CourseAssessmentPreviewDTO.Issue error(String code, String message, String type, UUID uuid) {
-        return new CourseAssessmentPreviewDTO.Issue("error", code, message, type, uuid);
+    private static CourseAssessmentPreviewDTO.Issue error(String code, String message, String type, UUID uuid, String step) {
+        return new CourseAssessmentPreviewDTO.Issue("error", code, message, type, uuid, step);
     }
 
-    private static CourseAssessmentPreviewDTO.Issue warning(String code, String message, String type, UUID uuid) {
-        return new CourseAssessmentPreviewDTO.Issue("warning", code, message, type, uuid);
+    private static CourseAssessmentPreviewDTO.Issue warning(String code, String message, String type, UUID uuid, String step) {
+        return new CourseAssessmentPreviewDTO.Issue("warning", code, message, type, uuid, step);
+    }
+
+    private static CourseAssessmentPreviewDTO.Issue note(String code, String message, String type, UUID uuid, String step) {
+        return new CourseAssessmentPreviewDTO.Issue("note", code, message, type, uuid, step);
+    }
+
+    private static String firstWord(String text) {
+        if (text == null) {
+            return "";
+        }
+        String trimmed = text.trim();
+        int space = trimmed.indexOf(' ');
+        return (space < 0 ? trimmed : trimmed.substring(0, space)).toLowerCase(Locale.ROOT).replaceAll("[^a-z]", "");
     }
 
     private static BigDecimal nz(BigDecimal value) {

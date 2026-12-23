@@ -11,9 +11,7 @@ import java.util.UUID;
 @Repository
 public interface CourseLearningOutcomeCompetencyRepository extends JpaRepository<CourseLearningOutcomeCompetency, Long> {
 
-    List<CourseLearningOutcomeCompetency> findByOutcomeUuidOrderByDisplayOrderAscIdAsc(UUID outcomeUuid);
-
-    List<CourseLearningOutcomeCompetency> findByOutcomeUuidInOrderByDisplayOrderAscIdAsc(Collection<UUID> outcomeUuids);
+    List<CourseLearningOutcomeCompetency> findByCourseUuidOrderByDisplayOrderAscIdAsc(UUID courseUuid);
 
     List<CourseLearningOutcomeCompetency> findByUuidIn(Collection<UUID> uuids);
 }

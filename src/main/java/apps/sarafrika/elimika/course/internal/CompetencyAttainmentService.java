@@ -40,7 +40,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -70,13 +69,7 @@ public class CompetencyAttainmentService {
     @Transactional(readOnly = true)
     public List<CourseCompetencyAttainmentDTO> attainment(UUID courseUuid, UUID enrollmentUuid) {
         List<CourseLearningOutcome> outcomes = outcomeRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(courseUuid);
-        if (outcomes.isEmpty()) {
-            return List.of();
-        }
-        Map<UUID, CourseLearningOutcome> outcomesByUuid = outcomes.stream()
-                .collect(Collectors.toMap(CourseLearningOutcome::getUuid, Function.identity()));
-        List<CourseLearningOutcomeCompetency> competencies = competencyRepository
-                .findByOutcomeUuidInOrderByDisplayOrderAscIdAsc(outcomesByUuid.keySet());
+        List<CourseLearningOutcomeCompetency> competencies = competencyRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(courseUuid);
         if (competencies.isEmpty()) {
             return List.of();
         }
@@ -95,28 +88,23 @@ public class CompetencyAttainmentService {
                         .ifPresent(criterion -> criteriaNames.put(uuid, criterion.getComponentName())));
 
         List<CourseCompetencyAttainmentDTO> result = new ArrayList<>();
-        // Outcomes first, then the competencies under each, in the creator's order.
-        for (CourseLearningOutcome outcome : outcomes) {
-            for (CourseLearningOutcomeCompetency competency : competencies) {
-                if (!competency.getOutcomeUuid().equals(outcome.getUuid())) {
+        // In the creator's order.
+        for (CourseLearningOutcomeCompetency competency : competencies) {
+            List<CourseCompetencyAttainmentDTO.Evidence> pieces = new ArrayList<>();
+            for (CourseAssessmentLineItemEvidence row : evidenceByCompetency.getOrDefault(competency.getUuid(), List.of())) {
+                CourseAssessmentLineItem item = lineItems.get(row.getLineItemUuid());
+                if (item == null) {
                     continue;
                 }
-                List<CourseCompetencyAttainmentDTO.Evidence> pieces = new ArrayList<>();
-                for (CourseAssessmentLineItemEvidence row : evidenceByCompetency.getOrDefault(competency.getUuid(), List.of())) {
-                    CourseAssessmentLineItem item = lineItems.get(row.getLineItemUuid());
-                    if (item == null) {
-                        continue;
-                    }
-                    Graded graded = row.getCriteriaUuid() == null
-                            ? taskGrades.get(item.getUuid())
-                            : criterionGrades.get(new Key(item.getUuid(), row.getCriteriaUuid()));
-                    pieces.add(new CourseCompetencyAttainmentDTO.Evidence(item.getUuid(), item.getTitle(), row.getRubricUuid(),
-                            row.getCriteriaUuid(), row.getCriteriaUuid() == null ? null : criteriaNames.get(row.getCriteriaUuid()),
-                            row.getEvidenceWeight(), row.getCountsAsFinal(),
-                            graded == null ? null : graded.percentage(), graded == null ? null : graded.gradedAt()));
-                }
-                result.add(decide(outcome, competency, pieces));
+                Graded graded = row.getCriteriaUuid() == null
+                        ? taskGrades.get(item.getUuid())
+                        : criterionGrades.get(new Key(item.getUuid(), row.getCriteriaUuid()));
+                pieces.add(new CourseCompetencyAttainmentDTO.Evidence(item.getUuid(), item.getTitle(), row.getRubricUuid(),
+                        row.getCriteriaUuid(), row.getCriteriaUuid() == null ? null : criteriaNames.get(row.getCriteriaUuid()),
+                        row.getEvidenceWeight(), row.getCountsAsFinal(),
+                        graded == null ? null : graded.percentage(), graded == null ? null : graded.gradedAt()));
             }
+            result.add(decide(outcomesOf(outcomes, competency), competency, pieces));
         }
         return result;
     }
@@ -130,7 +118,16 @@ public class CompetencyAttainmentService {
                 .toList();
     }
 
-    static CourseCompetencyAttainmentDTO decide(CourseLearningOutcome outcome, CourseLearningOutcomeCompetency competency,
+    /** The outcomes a competency serves, as the DTO names them, in outcome order. */
+    public static List<CourseCompetencyAttainmentDTO.Outcome> outcomesOf(List<CourseLearningOutcome> outcomes,
+                                                                        CourseLearningOutcomeCompetency competency) {
+        return outcomes.stream().filter(outcome -> competency.servesOutcome(outcome.getUuid()))
+                .map(outcome -> new CourseCompetencyAttainmentDTO.Outcome(outcome.getUuid(), outcome.getCode(), outcome.getDescription()))
+                .toList();
+    }
+
+    static CourseCompetencyAttainmentDTO decide(List<CourseCompetencyAttainmentDTO.Outcome> outcomes,
+                                                CourseLearningOutcomeCompetency competency,
                                                 List<CourseCompetencyAttainmentDTO.Evidence> pieces) {
         List<CourseCompetencyAttainmentDTO.Evidence> graded = pieces.stream().filter(p -> p.percentage() != null).toList();
         int qualifyingTasks = (int) graded.stream().map(CourseCompetencyAttainmentDTO.Evidence::lineItemUuid).distinct().count();
@@ -148,8 +145,8 @@ public class CompetencyAttainmentService {
         } else {
             status = score.compareTo(threshold) >= 0 ? CompetencyAttainmentStatus.ATTAINED : CompetencyAttainmentStatus.NOT_ATTAINED;
         }
-        return new CourseCompetencyAttainmentDTO(competency.getUuid(), competency.getName(), outcome.getUuid(),
-                outcome.getDescription(), threshold, minimumTasks, competency.getEvidenceAggregation(),
+        return new CourseCompetencyAttainmentDTO(competency.getUuid(), competency.getName(), competency.getCode(),
+                outcomes, threshold, minimumTasks, competency.getEvidenceAggregation(),
                 competency.getRequiredForCompletion(), competency.getFinalEvidenceRequired(), competency.getWalletEligible(),
                 score, qualifyingTasks, finalPresent, status, List.copyOf(pieces));
     }

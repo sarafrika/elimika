@@ -1,8 +1,8 @@
 package apps.sarafrika.elimika.course.model;
 
+import apps.sarafrika.elimika.course.util.enums.CompetencyEvidenceAggregation;
 import apps.sarafrika.elimika.shared.model.BaseEntity;
 import jakarta.persistence.Column;
-import apps.sarafrika.elimika.course.util.enums.CompetencyEvidenceAggregation;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -16,12 +16,14 @@ import org.hibernate.type.SqlTypes;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
- * One competency a learning outcome develops, named by the course creator, and, in marking order,
- * the rubrics that evidence it. Every rubric linked this way across a course's outcomes makes up the
- * course's master rubric, the only rubrics its assessment components may newly attach.
+ * A competency of a course: the skill evidence is collected for. Named by the creator, unique within
+ * the course (ignoring case), serving one or more of the course's outcomes and evidenced by the rubrics
+ * it links. The rubrics across a course's competencies are its master rubric.
  */
 @Entity
 @Table(name = "course_learning_outcome_competencies")
@@ -30,18 +32,30 @@ import java.util.UUID;
 @NoArgsConstructor
 public class CourseLearningOutcomeCompetency extends BaseEntity {
 
-    @Column(name = "outcome_uuid")
-    private UUID outcomeUuid;
+    @Column(name = "course_uuid")
+    private UUID courseUuid;
 
-    /** The creator's own name for the competency; unique within the outcome, case-insensitively. */
+    /** CMP-nn, given once per course and never reused. */
+    @Column(name = "code")
+    private String code;
+
     @Column(name = "name")
     private String name;
 
-    /** Optional link to the platform taxonomy, reserved for admins. Never written by creators. */
+    @Column(name = "description")
+    private String description;
+
+    @Column(name = "level")
+    private String level;
+
+    /** The outcomes this competency contributes to, in order; at least one on every saved row. */
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    @Column(name = "outcome_uuids")
+    private List<UUID> outcomeUuids = new ArrayList<>();
+
     @Column(name = "skill_uuid")
     private UUID skillUuid;
 
-    /** In the order the creator listed them. Never null. */
     @JdbcTypeCode(SqlTypes.ARRAY)
     @Column(name = "rubric_uuids")
     private List<UUID> rubricUuids = new ArrayList<>();
@@ -49,11 +63,9 @@ public class CourseLearningOutcomeCompetency extends BaseEntity {
     @Column(name = "display_order")
     private Integer displayOrder;
 
-    /** Evidence score, in percent, at or above which the competency counts as attained. */
     @Column(name = "attainment_threshold_percentage")
     private BigDecimal attainmentThresholdPercentage = new BigDecimal("70.00");
 
-    /** Distinct tasks that must have graded evidence before the competency can be decided. */
     @Column(name = "minimum_qualifying_tasks")
     private Integer minimumQualifyingTasks = 1;
 
@@ -61,27 +73,39 @@ public class CourseLearningOutcomeCompetency extends BaseEntity {
     @Column(name = "evidence_aggregation")
     private CompetencyEvidenceAggregation evidenceAggregation = CompetencyEvidenceAggregation.WEIGHTED;
 
-    /** A learner must attain the competency to pass the course. */
     @Column(name = "required_for_completion")
     private Boolean requiredForCompletion = Boolean.TRUE;
 
-    /** At least one graded piece of evidence must come from a final assessment. */
     @Column(name = "final_evidence_required")
     private Boolean finalEvidenceRequired = Boolean.FALSE;
 
-    /** An attained competency may go to the learner's skills wallet. */
     @Column(name = "wallet_eligible")
     private Boolean walletEligible = Boolean.TRUE;
 
-    public CourseLearningOutcomeCompetency(UUID outcomeUuid, String name, List<UUID> rubricUuids, Integer displayOrder) {
-        this.outcomeUuid = outcomeUuid;
+    public CourseLearningOutcomeCompetency(UUID courseUuid, String code, String name, List<UUID> outcomeUuids,
+                                           List<UUID> rubricUuids, Integer displayOrder) {
+        this.courseUuid = courseUuid;
+        this.code = code;
         this.name = name;
+        this.outcomeUuids = new ArrayList<>(outcomeUuids);
         this.rubricUuids = new ArrayList<>(rubricUuids);
         this.displayOrder = displayOrder;
     }
 
-    public CourseLearningOutcomeCompetency copyTo(UUID targetOutcomeUuid) {
-        CourseLearningOutcomeCompetency copy = new CourseLearningOutcomeCompetency(targetOutcomeUuid, name, rubricUuids, displayOrder);
+    public boolean servesOutcome(UUID outcomeUuid) {
+        return outcomeUuids != null && outcomeUuids.contains(outcomeUuid);
+    }
+
+    /**
+     * A copy for another course. {@code outcomes} maps this course's outcome uuids to the target's; an
+     * outcome with no counterpart is dropped from the copy.
+     */
+    public CourseLearningOutcomeCompetency copyTo(UUID targetCourseUuid, Map<UUID, UUID> outcomes) {
+        List<UUID> targetOutcomes = outcomeUuids.stream().map(outcomes::get).filter(Objects::nonNull).toList();
+        CourseLearningOutcomeCompetency copy = new CourseLearningOutcomeCompetency(targetCourseUuid, code, name,
+                targetOutcomes, rubricUuids, displayOrder);
+        copy.setDescription(description);
+        copy.setLevel(level);
         copy.setSkillUuid(skillUuid);
         copy.setAttainmentThresholdPercentage(attainmentThresholdPercentage);
         copy.setMinimumQualifyingTasks(minimumQualifyingTasks);
