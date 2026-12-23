@@ -1,5 +1,6 @@
 package apps.sarafrika.elimika.course.internal;
 
+import apps.sarafrika.elimika.course.util.enums.MissingWorkRule;
 import apps.sarafrika.elimika.course.model.CourseAssessment;
 import apps.sarafrika.elimika.course.util.enums.MandatoryTaskFailure;
 import apps.sarafrika.elimika.course.repository.CourseAssessmentScoreRepository;
@@ -103,6 +104,18 @@ public class CourseResultService {
             return CourseResultStatus.FAILED;
         }
         CourseAssessmentPolicies.Effective policy = assessmentPolicies.effective(enrollment.getCourseUuid());
+        // A must-pass component below its pass mark (its own, else the course's) is a mandatory fail.
+        for (CourseAssessment assessment : activeAssessments) {
+            BigDecimal componentPassMark = policy.componentPassMark(assessment.getPassMarkPercentage());
+            if (!Boolean.TRUE.equals(assessment.getMustPass()) || componentPassMark == null) {
+                continue;
+            }
+            BigDecimal percentage = courseAssessmentScoreRepository.findByEnrollmentUuidAndAssessmentUuid(enrollment.getUuid(), assessment.getUuid())
+                    .map(CourseAssessmentScore::getPercentage).orElse(null);
+            if (percentage == null || percentage.compareTo(componentPassMark) < 0) {
+                return CourseResultStatus.FAILED;
+            }
+        }
         // Attendance gate: the attendance component's percentage must reach the policy's minimum.
         if (policy.minimumAttendancePercentage() != null) {
             boolean attendanceBelow = activeAssessments.stream()
@@ -136,6 +149,16 @@ public class CourseResultService {
                 }
             }
         }
+        // A rating below a criterion minimum a task sets holds the course when the policy says so (zero_task is applied in the aggregation).
+        if (policy.mandatoryCriterionFailure() == MandatoryTaskFailure.BLOCK_COMPLETION) {
+            List<UUID> itemUuids = lineItemRepository
+                    .findByCourseAssessmentUuidInOrderByDisplayOrderAscCreatedDateAsc(activeAssessments.stream().map(CourseAssessment::getUuid).toList())
+                    .stream().filter(item -> !Boolean.FALSE.equals(item.getActive())).map(CourseAssessmentLineItem::getUuid).toList();
+            if (!itemUuids.isEmpty() && lineItemScoreRepository.findByEnrollmentUuidAndLineItemUuidIn(enrollment.getUuid(), itemUuids).stream()
+                    .anyMatch(score -> Boolean.TRUE.equals(score.getCriteriaGateFailed()))) {
+                return CourseResultStatus.FAILED;
+            }
+        }
         // The academic grade passes; a competency the course requires that the evidence judged not attained still fails it.
         // One the evidence cannot judge yet (too few tasks mapped or graded) is a configuration gap, not a learner failure.
         return competencyAttainmentService.unattainedRequired(enrollment.getCourseUuid(), enrollment.getUuid()).isEmpty()
@@ -158,11 +181,20 @@ public class CourseResultService {
         if (requiredAssessments.isEmpty()) {
             return new GradingProgress(0, 0, true);
         }
+        Map<UUID, CourseAssessment> byUuid = activeAssessments.stream()
+                .collect(Collectors.toMap(CourseAssessment::getUuid, assessment -> assessment));
+        CourseAssessmentPolicies.Effective rules = assessmentPolicies.effective(activeAssessments.getFirst().getCourseUuid());
+        // Formative tasks are practice and optional tasks may be left out, so neither holds the result; a required task
+        // with no score holds it unless its component (or the policy) scores missing work as zero.
         List<CourseAssessmentLineItem> requiredLineItems = lineItemRepository
                 .findByCourseAssessmentUuidInOrderByDisplayOrderAscCreatedDateAsc(requiredAssessments)
                 .stream()
-                .filter(item -> !Boolean.FALSE.equals(item.getActive()))
+                .filter(item -> !Boolean.FALSE.equals(item.getActive()) && !item.isFormativeTask() && item.isRequiredTask())
                 .toList();
+        Set<UUID> zeroWhenMissing = requiredLineItems.stream()
+                .filter(item -> !Boolean.TRUE.equals(item.getMandatoryPass())
+                        && rules.missingWorkFor(byUuid.get(item.getCourseAssessmentUuid())) == MissingWorkRule.SCORE_ZERO)
+                .map(CourseAssessmentLineItem::getUuid).collect(Collectors.toSet());
         List<UUID> requiredItems = requiredLineItems.stream().map(CourseAssessmentLineItem::getUuid).toList();
         if (requiredItems.isEmpty()) {
             return new GradingProgress(0, 0, false);
@@ -188,7 +220,8 @@ public class CourseResultService {
                 .map(CourseAssessmentLineItem::getUuid)
                 .forEach(graded::add);
         graded.retainAll(requiredItems);
-        return new GradingProgress(graded.size(), requiredItems.size(), graded.size() == requiredItems.size());
+        int outstanding = (int) requiredItems.stream().filter(uuid -> !graded.contains(uuid) && !zeroWhenMissing.contains(uuid)).count();
+        return new GradingProgress(graded.size(), requiredItems.size(), outstanding == 0);
     }
 
     private static LocalDateTime now() {

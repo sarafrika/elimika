@@ -47,4 +47,8 @@ public class CourseAssessmentLineItemScore extends BaseEntity {
 
     @Column(name = "excused")
     private Boolean excused = Boolean.FALSE;
+
+    /** A rating fell below a criterion minimum the task sets. */
+    @Column(name = "criteria_gate_failed")
+    private Boolean criteriaGateFailed = Boolean.FALSE;
 }

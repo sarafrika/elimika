@@ -36,6 +36,8 @@ public record CourseAssessmentPreviewDTO(
             @JsonProperty("aggregation_strategy") CourseAssessmentAggregationStrategy aggregationStrategy,
             @JsonProperty("is_required") boolean required,
             @JsonProperty("attendance") boolean attendance,
+            @JsonProperty("must_pass") boolean mustPass,
+            @JsonProperty("pass_mark_percentage") BigDecimal passMarkPercentage,
             @JsonProperty("tasks") List<Task> tasks,
             @Schema(description = "Sum of the tasks' weights under a weighted-average component; null otherwise.")
             @JsonProperty("task_weight_total") BigDecimal taskWeightTotal
@@ -53,7 +55,14 @@ public record CourseAssessmentPreviewDTO(
             @JsonProperty("criteria") int criteria,
             @JsonProperty("evidence") int evidence,
             @JsonProperty("mandatory_pass") boolean mandatoryPass,
-            @JsonProperty("pass_mark_percentage") BigDecimal passMarkPercentage
+            @JsonProperty("pass_mark_percentage") BigDecimal passMarkPercentage,
+            @Schema(description = "Practice only: no weight, no part in the grade")
+            @JsonProperty("formative") boolean formative,
+            @JsonProperty("required") boolean required,
+            @JsonProperty("final_assessment") boolean finalAssessment,
+            @JsonProperty("academic_only") boolean academicOnly,
+            @Schema(description = "Share of the course score: component weight × task share within it")
+            @JsonProperty("course_contribution_percentage") BigDecimal courseContributionPercentage
     ) {
     }
 
