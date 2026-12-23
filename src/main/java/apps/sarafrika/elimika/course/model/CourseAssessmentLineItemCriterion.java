@@ -39,6 +39,10 @@ public class CourseAssessmentLineItemCriterion extends BaseEntity {
     @Column(name = "display_order")
     private Integer displayOrder;
 
+    /** The scoring level (by level order) the rating must reach on this task, or null for no minimum. */
+    @Column(name = "minimum_level_order")
+    private Integer minimumLevelOrder;
+
     public CourseAssessmentLineItemCriterion(UUID lineItemUuid, UUID rubricUuid, UUID criteriaUuid,
                                              BigDecimal weightPercentage, Integer displayOrder) {
         this.lineItemUuid = lineItemUuid;
@@ -48,7 +52,14 @@ public class CourseAssessmentLineItemCriterion extends BaseEntity {
         this.displayOrder = displayOrder;
     }
 
+    public CourseAssessmentLineItemCriterion(UUID lineItemUuid, UUID rubricUuid, UUID criteriaUuid,
+                                             BigDecimal weightPercentage, Integer displayOrder, Integer minimumLevelOrder) {
+        this(lineItemUuid, rubricUuid, criteriaUuid, weightPercentage, displayOrder);
+        this.minimumLevelOrder = minimumLevelOrder;
+    }
+
     public CourseAssessmentLineItemCriterion copyTo(UUID targetLineItemUuid) {
-        return new CourseAssessmentLineItemCriterion(targetLineItemUuid, rubricUuid, criteriaUuid, weightPercentage, displayOrder);
+        return new CourseAssessmentLineItemCriterion(targetLineItemUuid, rubricUuid, criteriaUuid, weightPercentage, displayOrder,
+                minimumLevelOrder);
     }
 }

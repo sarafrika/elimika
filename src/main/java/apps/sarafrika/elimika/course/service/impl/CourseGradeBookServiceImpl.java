@@ -2155,7 +2155,7 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
             }
             total = total.add(dto.weightPercentage());
             rows.add(new CourseAssessmentLineItemCriterion(lineItem.getUuid(), dto.rubricUuid(), criterion.getUuid(),
-                    dto.weightPercentage().setScale(2, RoundingMode.HALF_UP), index + 1));
+                    dto.weightPercentage().setScale(2, RoundingMode.HALF_UP), index + 1, dto.minimumLevelOrder()));
         }
         if (!rows.isEmpty() && total.setScale(2, RoundingMode.HALF_UP).compareTo(ONE_HUNDRED) != 0) {
             throw new IllegalArgumentException("Criterion weights must add up to 100%; they add up to " + total.setScale(2, RoundingMode.HALF_UP) + "%");
@@ -2199,7 +2199,8 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
                 throw new IllegalArgumentException("A task can map each criterion, or its own mark, once per competency");
             }
             rows.add(new CourseAssessmentLineItemEvidence(lineItem.getUuid(), dto.competencyUuid(), rubricUuid, dto.criteriaUuid(),
-                    dto.weight().setScale(2, RoundingMode.HALF_UP), dto.isFinal(), index + 1));
+                    dto.weight().setScale(2, RoundingMode.HALF_UP), dto.isFinal(), index + 1, dto.isRequired(),
+                    dto.minimumPercentage() == null ? null : dto.minimumPercentage().setScale(2, RoundingMode.HALF_UP)));
         }
         lineItemEvidenceRepository.deleteByLineItemUuid(lineItem.getUuid());
         lineItemEvidenceRepository.flush();
@@ -2274,14 +2275,14 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         for (CourseAssessmentLineItemCriterion row : rows) {
             byItem.computeIfAbsent(row.getLineItemUuid(), key -> new ArrayList<>()).add(new CourseAssessmentLineItemCriterionDTO(
                     row.getRubricUuid(), rubricTitles.get(row.getRubricUuid()), row.getCriteriaUuid(), names.get(row.getCriteriaUuid()),
-                    row.getWeightPercentage(), row.getDisplayOrder()));
+                    row.getWeightPercentage(), row.getMinimumLevelOrder(), row.getDisplayOrder()));
         }
         Map<UUID, List<CourseAssessmentLineItemEvidenceDTO>> evidenceByItem = new HashMap<>();
         for (CourseAssessmentLineItemEvidence row : evidence) {
             evidenceByItem.computeIfAbsent(row.getLineItemUuid(), key -> new ArrayList<>()).add(new CourseAssessmentLineItemEvidenceDTO(
                     row.getCompetencyUuid(), competencyNames.get(row.getCompetencyUuid()), row.getRubricUuid(), row.getCriteriaUuid(),
                     row.getCriteriaUuid() == null ? null : names.get(row.getCriteriaUuid()), row.getEvidenceWeight(),
-                    row.getCountsAsFinal(), row.getDisplayOrder()));
+                    row.getCountsAsFinal(), row.getRequired(), row.getMinimumPercentage(), row.getDisplayOrder()));
         }
         return lineItems.stream()
                 .map(item -> CourseAssessmentLineItemFactory.toDTO(item, byItem.getOrDefault(item.getUuid(), List.of()),

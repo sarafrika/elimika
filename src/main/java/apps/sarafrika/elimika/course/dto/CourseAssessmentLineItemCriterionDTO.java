@@ -33,6 +33,9 @@ public record CourseAssessmentLineItemCriterionDTO(
         @DecimalMin(value = "0.01", message = "A criterion weight must be positive")
         @DecimalMax(value = "100.00", message = "A criterion weight must not exceed 100")
         @JsonProperty("weight_percentage") BigDecimal weightPercentage,
+        @Schema(description = "**[OPTIONAL]** The scoring level (its level_order) the rating must reach on this task; "
+                + "a rating below it fails the task's criterion gate. Null for no minimum.", example = "3")
+        @JsonProperty("minimum_level_order") Integer minimumLevelOrder,
 
         @Schema(description = "**[READ-ONLY]** Position in the task's list, from 1.", accessMode = Schema.AccessMode.READ_ONLY)
         @JsonProperty("display_order") Integer displayOrder

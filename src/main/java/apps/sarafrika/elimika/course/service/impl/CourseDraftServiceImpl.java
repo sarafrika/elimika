@@ -14,6 +14,7 @@ import apps.sarafrika.elimika.course.model.CourseAssessmentLineItemCriterion;
 import apps.sarafrika.elimika.course.model.CourseCategoryMapping;
 import apps.sarafrika.elimika.course.model.CourseLearningOutcome;
 import apps.sarafrika.elimika.course.model.CourseLearningOutcomeCompetency;
+import apps.sarafrika.elimika.course.model.RubricCriterionCompetencyLink;
 import apps.sarafrika.elimika.course.util.enums.CompetencyEvidenceAggregation;
 import apps.sarafrika.elimika.course.util.enums.LearningDomain;
 import apps.sarafrika.elimika.course.repository.CourseAssessmentLineItemEvidenceRepository;
@@ -41,6 +42,7 @@ import apps.sarafrika.elimika.course.repository.CourseAssessmentRepository;
 import apps.sarafrika.elimika.course.repository.CourseCategoryMappingRepository;
 import apps.sarafrika.elimika.course.repository.CourseRepository;
 import apps.sarafrika.elimika.course.repository.CourseLearningOutcomeCompetencyRepository;
+import apps.sarafrika.elimika.course.repository.RubricCriterionCompetencyLinkRepository;
 import apps.sarafrika.elimika.course.repository.CourseLearningOutcomeRepository;
 import apps.sarafrika.elimika.course.repository.CoursePrerequisiteRepository;
 import apps.sarafrika.elimika.course.repository.CourseRequirementRepository;
@@ -126,6 +128,7 @@ public class CourseDraftServiceImpl implements CourseDraftService {
     private final CoursePrerequisiteRepository prerequisiteRepository;
     private final CourseLearningOutcomeRepository learningOutcomeRepository;
     private final CourseLearningOutcomeCompetencyRepository learningOutcomeCompetencyRepository;
+    private final RubricCriterionCompetencyLinkRepository criterionLinkRepository;
     private final CourseAssessmentLineItemEvidenceRepository lineItemEvidenceRepository;
     private final SkillLookupService skillLookupService;
     private final CourseSkillRepository courseSkillRepository;
@@ -171,11 +174,15 @@ public class CourseDraftServiceImpl implements CourseDraftService {
      * {@code code}, {@code description}, {@code level} and the {@code outcome_codes} it serves; evidence
      * names its competency by name alone. A v9 competency nested under an outcome restores as a course
      * competency serving that outcome, same-named rows under several outcomes merging into one.
+     * 11 — competencies carry their criteria's default evidence links ({@code criteria_links}: rubric,
+     * criterion, weight, required, minimum), line item criteria their {@code minimum_level_order} and
+     * evidence rows {@code required} and {@code minimum_percentage}. Rubric snapshots carry each
+     * criterion's observable evidence, master weight and minimum rating.
      * <p>
      * Rows written before this field existed have no {@code schema_version} key at all; read
      * an absent key as 1.
      */
-    static final int SNAPSHOT_SCHEMA_VERSION = 10;
+    static final int SNAPSHOT_SCHEMA_VERSION = 11;
 
     // ---------------------------------------------------------------- open / find
 
@@ -517,6 +524,12 @@ public class CourseDraftServiceImpl implements CourseDraftService {
                 learningOutcomeCompetencyRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(sourceCourseUuid)) {
             CourseLearningOutcomeCompetency copy = learningOutcomeCompetencyRepository.save(competency.copyTo(targetCourseUuid, outcomes));
             competencies.put(competency.getUuid(), copy.getUuid());
+        }
+        // The criteria's default evidence links name competencies, so they are copied with them.
+        if (!competencies.isEmpty()) {
+            for (RubricCriterionCompetencyLink link : criterionLinkRepository.findByCompetencyUuidInOrderByDisplayOrderAscIdAsc(competencies.keySet())) {
+                criterionLinkRepository.save(link.copyTo(link.getCriteriaUuid(), competencies.get(link.getCompetencyUuid())));
+            }
         }
         return competencies;
     }
@@ -1322,7 +1335,8 @@ public class CourseDraftServiceImpl implements CourseDraftService {
                         continue;
                     }
                     lineItemCriterionRepository.save(new CourseAssessmentLineItemCriterion(
-                            item.getUuid(), rubricUuid, criteriaUuid, decimal(cn, "weight_percentage"), ++order));
+                            item.getUuid(), rubricUuid, criteriaUuid, decimal(cn, "weight_percentage"), ++order,
+                            integer(cn, "minimum_level_order")));
                 }
                 // Evidence names its competency by outcome position and name; one that no longer exists is dropped.
                 int evidenceOrder = 0;
@@ -1337,7 +1351,8 @@ public class CourseDraftServiceImpl implements CourseDraftService {
                     BigDecimal weight = decimal(en, "evidence_weight");
                     lineItemEvidenceRepository.save(new CourseAssessmentLineItemEvidence(item.getUuid(), competencyUuid,
                             criteriaUuid == null ? null : rubricUuid, criteriaUuid, weight == null ? BigDecimal.ONE : weight,
-                            Boolean.TRUE.equals(bool(en, "counts_as_final")), ++evidenceOrder));
+                            Boolean.TRUE.equals(bool(en, "counts_as_final")), ++evidenceOrder,
+                            Boolean.TRUE.equals(bool(en, "required")), decimal(en, "minimum_percentage")));
                 }
             }
         }
@@ -1528,7 +1543,22 @@ public class CourseDraftServiceImpl implements CourseDraftService {
                 competency.setFinalEvidenceRequired(bool(competencyNode, "final_evidence_required"));
                 competency.setWalletEligible(bool(competencyNode, "wallet_eligible"));
             }
-            byName.put(competencyKey(name), learningOutcomeCompetencyRepository.save(competency));
+            competency = learningOutcomeCompetencyRepository.save(competency);
+            byName.put(competencyKey(name), competency);
+            // v11 criterion links; a criterion that no longer exists in its rubric is dropped.
+            int linkOrder = 0;
+            for (JsonNode linkNode : competencyNode.path("criteria_links")) {
+                UUID rubricUuid = uuid(linkNode, "rubric_uuid");
+                UUID criteriaUuid = uuid(linkNode, "criteria_uuid");
+                if (rubricUuid == null || criteriaUuid == null
+                        || rubricCriteriaRepository.findByUuidAndRubricUuid(criteriaUuid, rubricUuid).isEmpty()) {
+                    continue;
+                }
+                BigDecimal weight = decimal(linkNode, "evidence_weight");
+                criterionLinkRepository.save(new RubricCriterionCompetencyLink(criteriaUuid, competency.getUuid(),
+                        weight == null ? BigDecimal.ONE : weight, Boolean.TRUE.equals(bool(linkNode, "required")),
+                        decimal(linkNode, "minimum_percentage"), ++linkOrder));
+            }
         }
     }
 
@@ -1725,6 +1755,7 @@ public class CourseDraftServiceImpl implements CourseDraftService {
                     cn.put("rubric_uuid", str(row.getRubricUuid()));
                     cn.put("criteria_uuid", str(row.getCriteriaUuid()));
                     cn.put("weight_percentage", dec(row.getWeightPercentage()));
+                    cn.put("minimum_level_order", row.getMinimumLevelOrder());
                     cn.put("display_order", row.getDisplayOrder());
                     note(referencedRubrics, row.getRubricUuid());
                 }
@@ -1741,6 +1772,8 @@ public class CourseDraftServiceImpl implements CourseDraftService {
                     en.put("criteria_uuid", str(row.getCriteriaUuid()));
                     en.put("evidence_weight", dec(row.getEvidenceWeight()));
                     en.put("counts_as_final", row.getCountsAsFinal());
+                    en.put("required", row.getRequired());
+                    en.put("minimum_percentage", dec(row.getMinimumPercentage()));
                     en.put("display_order", row.getDisplayOrder());
                     if (row.getRubricUuid() != null) {
                         note(referencedRubrics, row.getRubricUuid());
@@ -1810,6 +1843,22 @@ public class CourseDraftServiceImpl implements CourseDraftService {
                 competencyRubrics.add(rubricUuid.toString());
                 note(referencedRubrics, rubricUuid);
             });
+            ArrayNode linkNodes = cn.putArray("criteria_links");
+            for (RubricCriterionCompetencyLink link : criterionLinkRepository
+                    .findByCompetencyUuidInOrderByDisplayOrderAscIdAsc(List.of(competency.getUuid()))) {
+                RubricCriteria criterion = rubricCriteriaRepository.findByUuid(link.getCriteriaUuid()).orElse(null);
+                if (criterion == null) {
+                    continue;
+                }
+                ObjectNode ln = linkNodes.addObject();
+                ln.put("rubric_uuid", str(criterion.getRubricUuid()));
+                ln.put("criteria_uuid", str(criterion.getUuid()));
+                ln.put("criteria_name", criterion.getComponentName());
+                ln.put("evidence_weight", dec(link.getEvidenceWeight()));
+                ln.put("required", link.getRequired());
+                ln.put("minimum_percentage", dec(link.getMinimumPercentage()));
+                note(referencedRubrics, criterion.getRubricUuid());
+            }
             cn.put("display_order", competency.getDisplayOrder());
         }
 
@@ -1862,6 +1911,9 @@ public class CourseDraftServiceImpl implements CourseDraftService {
             cn.put("component_name", c.getComponentName());
             cn.put("description", c.getDescription());
             cn.put("display_order", c.getDisplayOrder());
+            cn.put("observable_evidence", c.getObservableEvidence());
+            cn.put("weight_percentage", dec(c.getWeightPercentage()));
+            cn.put("minimum_level_order", c.getMinimumLevelOrder());
         }
 
         ArrayNode levels = node.putArray("scoring_levels");

@@ -170,7 +170,7 @@ class CompetencyAttainmentIntegrationTest {
     void aggregationAndThreshold() throws InterruptedException {
         Setup s = setup();
         CourseLearningOutcome outcome = outcome(s, "Play with a steady pulse");
-        CourseLearningOutcomeCompetency pulse = competency(outcome, "Pulse control", "75.00", 2, false);
+        CourseLearningOutcomeCompetency pulse = competency(outcome, "Pulse control", "60.00", 2, false);
         CourseLearningOutcomeCompetency reading = competency(outcome, "Note reading", "50.00", 1, true);
         CourseAssessmentLineItem sightReading = secondItem(s, "Sight-reading");
         save(s, s.item(), List.of(evidence(pulse, s.technique(), 0, "2", false), evidence(reading, s.technique(), 1, "1", false)));
@@ -190,7 +190,8 @@ class CompetencyAttainmentIntegrationTest {
         Thread.sleep(5);
         grade(s, sightReading, 3, 3, 3, 4, 4);      // criterion 0: 60%, graded later, final evidence
         CourseCompetencyAttainmentDTO weighted = one(s, pulse);
-        assertThat(weighted.qualifyingTasks()).isEqualTo(2);
+        assertThat(weighted.qualifyingTasks()).isEqualTo(2);                    // both tasks reach 60% on their own
+        assertThat(weighted.gradedTasks()).isEqualTo(2);
         assertThat(weighted.finalEvidencePresent()).isTrue();
         assertThat(weighted.scorePercentage()).isEqualByComparingTo("86.67");   // (100×2 + 60×1) / 3
         assertThat(weighted.status()).isEqualTo(CompetencyAttainmentStatus.ATTAINED);
@@ -202,16 +203,21 @@ class CompetencyAttainmentIntegrationTest {
         pulse.setEvidenceAggregation(CompetencyEvidenceAggregation.LATEST);
         competencyRepository.saveAndFlush(pulse);
         assertThat(one(s, pulse).scorePercentage()).isEqualByComparingTo("60.00");
-        assertThat(one(s, pulse).status()).isEqualTo(CompetencyAttainmentStatus.NOT_ATTAINED);
+        assertThat(one(s, pulse).status()).isEqualTo(CompetencyAttainmentStatus.ATTAINED);
 
+        // A task below the threshold on its own evidence does not qualify, whatever the average: with every
+        // mapped piece graded the shortfall is final.
         pulse.setEvidenceAggregation(CompetencyEvidenceAggregation.WEIGHTED);
-        pulse.setAttainmentThresholdPercentage(new BigDecimal("90.00"));
+        pulse.setAttainmentThresholdPercentage(new BigDecimal("85.00"));
         competencyRepository.saveAndFlush(pulse);
+        assertThat(one(s, pulse).scorePercentage()).isEqualByComparingTo("86.67");
+        assertThat(one(s, pulse).qualifyingTasks()).isEqualTo(1);
         assertThat(one(s, pulse).status()).isEqualTo(CompetencyAttainmentStatus.NOT_ATTAINED);
 
-        // Note reading scored 60% against a 50% threshold, but its only evidence is not final evidence.
+        // Note reading scored 60% against a 50% threshold, but its only evidence is not final evidence, and
+        // everything mapped is graded: the shortfall is final.
         assertThat(one(s, reading).scorePercentage()).isEqualByComparingTo("60.00");
-        assertThat(one(s, reading).status()).isEqualTo(CompetencyAttainmentStatus.INSUFFICIENT_EVIDENCE);
+        assertThat(one(s, reading).status()).isEqualTo(CompetencyAttainmentStatus.NOT_ATTAINED);
         reading.setFinalEvidenceRequired(false);
         competencyRepository.saveAndFlush(reading);
         assertThat(one(s, reading).status()).isEqualTo(CompetencyAttainmentStatus.ATTAINED);
@@ -247,7 +253,7 @@ class CompetencyAttainmentIntegrationTest {
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("not one of the criteria this task is marked on");
 
         // The task's own mark as evidence: the whole-rubric percentage of the task.
-        save(s, s.item(), List.of(), List.of(new CourseAssessmentLineItemEvidenceDTO(pulse.getUuid(), null, null, null, null, null, null, null)));
+        save(s, s.item(), List.of(), List.of(new CourseAssessmentLineItemEvidenceDTO(pulse.getUuid(), null, null, null, null, null, null, null, null, null)));
         grade(s, s.item(), 5, 3, 1, 4, 2);          // 9/15 and 6/8 → 15/23 = 65.22%
         CourseCompetencyAttainmentDTO decided = one(s, pulse);
         assertThat(decided.evidence()).singleElement().satisfies(piece -> {
@@ -274,11 +280,20 @@ class CompetencyAttainmentIntegrationTest {
         competencyRepository.saveAndFlush(pulse);
         assertThat(courseResultService.decide(s.enrollment(), List.of(s.assessment()))).isEqualTo(CourseResultStatus.PASSED);
 
+        // Needing two tasks with only one mapped is final once that one is graded: the competency cannot be attained.
         pulse.setAttainmentThresholdPercentage(new BigDecimal("90.00"));
         pulse.setMinimumQualifyingTasks(2);
         competencyRepository.saveAndFlush(pulse);
+        assertThat(one(s, pulse).status()).isEqualTo(CompetencyAttainmentStatus.NOT_ATTAINED);
+        assertThat(courseResultService.decide(s.enrollment(), List.of(s.assessment()))).isEqualTo(CourseResultStatus.FAILED);
+
+        // A second mapped task still to be graded keeps the decision open, so the course is not failed for it.
+        CourseAssessmentLineItem sightReading = secondItem(s, "Sight-reading");
+        save(s, sightReading, List.of(evidence(pulse, s.technique(), 0, "1", false)));
         assertThat(one(s, pulse).status()).isEqualTo(CompetencyAttainmentStatus.INSUFFICIENT_EVIDENCE);
-        assertThat(courseResultService.decide(s.enrollment(), List.of(s.assessment()))).isEqualTo(CourseResultStatus.PASSED);
+        assertThat(courseResultService.decide(s.enrollment(), List.of(s.assessment()))).isNotEqualTo(CourseResultStatus.FAILED);
+        lineItemRepository.delete(sightReading);
+        lineItemRepository.flush();
 
         pulse.setMinimumQualifyingTasks(1);
         pulse.setRequiredForCompletion(false);
@@ -324,7 +339,7 @@ class CompetencyAttainmentIntegrationTest {
     private static CourseAssessmentLineItemEvidenceDTO evidence(CourseLearningOutcomeCompetency competency, Rubric rubric,
                                                                 int criterionIndex, String weight, boolean finalEvidence) {
         return new CourseAssessmentLineItemEvidenceDTO(competency.getUuid(), null, null, rubric.criteria().get(criterionIndex).getUuid(),
-                null, new BigDecimal(weight), finalEvidence, null);
+                null, new BigDecimal(weight), finalEvidence, null, null, null);
     }
 
     private void save(Setup s, CourseAssessmentLineItem item, List<CourseAssessmentLineItemEvidenceDTO> evidence) {
@@ -360,7 +375,7 @@ class CompetencyAttainmentIntegrationTest {
 
     private static CourseAssessmentLineItemCriterionDTO row(Rubric rubric, int criterionIndex, String weight) {
         return new CourseAssessmentLineItemCriterionDTO(rubric.uuid(), null, rubric.criteria().get(criterionIndex).getUuid(),
-                null, new BigDecimal(weight), null);
+                null, new BigDecimal(weight), null, null);
     }
 
     private static CourseAssessmentLineItemRubricEvaluationRowDTO pick(Rubric rubric, int criterionIndex, int points) {

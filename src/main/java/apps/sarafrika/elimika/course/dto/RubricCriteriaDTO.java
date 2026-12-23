@@ -90,6 +90,23 @@ public record RubricCriteriaDTO(
         @Min(value = 1, message = "Display order must be at least 1")
         @JsonProperty("display_order")
         Integer displayOrder,
+        @Schema(description = "**[OPTIONAL]** What a learner visibly does when they meet this criterion.",
+                example = "Maintains a steady pulse through all eight bars", maxLength = 1000,
+                requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        @Size(max = 1000, message = "Observable evidence must not exceed 1000 characters")
+        @JsonProperty("observable_evidence")
+        String observableEvidence,
+        @Schema(description = "**[OPTIONAL]** The criterion's grading weight in the master rubric, in percent. A task "
+                + "may set its own weights.", example = "20", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        @DecimalMin(value = "0", message = "The weight must be between 0 and 100")
+        @DecimalMax(value = "100", message = "The weight must be between 0 and 100")
+        @JsonProperty("weight_percentage")
+        BigDecimal weightPercentage,
+        @Schema(description = "**[OPTIONAL]** The scoring level (its level_order) a rating must reach; null for no minimum.",
+                example = "3", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        @Min(value = 1, message = "The minimum level must be at least 1")
+        @JsonProperty("minimum_level_order")
+        Integer minimumLevelOrder,
 
 
         @Schema(

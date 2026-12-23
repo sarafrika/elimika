@@ -244,7 +244,7 @@ class CourseAssessmentPreviewIntegrationTest {
         lineItemRepository.saveAndFlush(p.task());
         CourseLearningOutcome outcome = outcome(p.course(), "Play with a steady pulse");
         CourseLearningOutcomeCompetency pulse = competency(outcome, "Pulse control", "90.00", 1, false);
-        save(p.course(), p.component(), p.task(), List.of(new CourseAssessmentLineItemEvidenceDTO(pulse.getUuid(), null, null, null, null, null, null, null)));
+        save(p.course(), p.component(), p.task(), List.of(new CourseAssessmentLineItemEvidenceDTO(pulse.getUuid(), null, null, null, null, null, null, null, null, null)));
         CourseAssessmentSimulationDTO.Result competencyShort = preview.simulate(p.course().getUuid(),
                 new CourseAssessmentSimulationDTO.Request(new BigDecimal("80"), Map.of(), new BigDecimal("100")));
         assertThat(competencyShort.result()).isEqualTo(CourseResultStatus.FAILED);
@@ -290,7 +290,7 @@ class CourseAssessmentPreviewIntegrationTest {
     private static CourseAssessmentLineItemEvidenceDTO evidence(CourseLearningOutcomeCompetency competency, Rubric rubric,
                                                                 int criterionIndex, String weight, boolean finalEvidence) {
         return new CourseAssessmentLineItemEvidenceDTO(competency.getUuid(), null, null, rubric.criteria().get(criterionIndex).getUuid(),
-                null, new BigDecimal(weight), finalEvidence, null);
+                null, new BigDecimal(weight), finalEvidence, null, null, null);
     }
 
     private void save(Setup s, CourseAssessmentLineItem item, List<CourseAssessmentLineItemEvidenceDTO> evidence) {
@@ -416,7 +416,7 @@ class CourseAssessmentPreviewIntegrationTest {
 
     private static CourseAssessmentLineItemCriterionDTO row(Rubric rubric, int criterionIndex, String weight) {
         return new CourseAssessmentLineItemCriterionDTO(rubric.uuid(), null, rubric.criteria().get(criterionIndex).getUuid(),
-                null, new BigDecimal(weight), null);
+                null, new BigDecimal(weight), null, null);
     }
 
     private static CourseAssessmentLineItemRubricEvaluationRowDTO pick(Rubric rubric, int criterionIndex, int points) {

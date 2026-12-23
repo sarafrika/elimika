@@ -48,6 +48,14 @@ public class CourseAssessmentLineItemEvidence extends BaseEntity {
     @Column(name = "display_order")
     private Integer displayOrder;
 
+    /** The competency cannot be attained unless this source reaches its minimum. */
+    @Column(name = "required")
+    private Boolean required = Boolean.FALSE;
+
+    /** The percentage this source must reach to qualify; the competency threshold when null. */
+    @Column(name = "minimum_percentage")
+    private BigDecimal minimumPercentage;
+
     public CourseAssessmentLineItemEvidence(UUID lineItemUuid, UUID competencyUuid, UUID rubricUuid, UUID criteriaUuid,
                                             BigDecimal evidenceWeight, Boolean countsAsFinal, Integer displayOrder) {
         this.lineItemUuid = lineItemUuid;
@@ -59,8 +67,20 @@ public class CourseAssessmentLineItemEvidence extends BaseEntity {
         this.displayOrder = displayOrder;
     }
 
+    public CourseAssessmentLineItemEvidence(UUID lineItemUuid, UUID competencyUuid, UUID rubricUuid, UUID criteriaUuid,
+                                            BigDecimal evidenceWeight, Boolean countsAsFinal, Integer displayOrder,
+                                            Boolean required, BigDecimal minimumPercentage) {
+        this(lineItemUuid, competencyUuid, rubricUuid, criteriaUuid, evidenceWeight, countsAsFinal, displayOrder);
+        this.required = required == null ? Boolean.FALSE : required;
+        this.minimumPercentage = minimumPercentage;
+    }
+
+    public boolean isRequiredSource() {
+        return Boolean.TRUE.equals(required);
+    }
+
     public CourseAssessmentLineItemEvidence copyTo(UUID targetLineItemUuid, UUID targetCompetencyUuid) {
         return new CourseAssessmentLineItemEvidence(targetLineItemUuid, targetCompetencyUuid, rubricUuid, criteriaUuid,
-                evidenceWeight, countsAsFinal, displayOrder);
+                evidenceWeight, countsAsFinal, displayOrder, required, minimumPercentage);
     }
 }

@@ -104,6 +104,9 @@ public class RubricVersions {
             copy.setComponentName(c.getComponentName());
             copy.setDescription(c.getDescription());
             copy.setDisplayOrder(c.getDisplayOrder());
+            copy.setObservableEvidence(c.getObservableEvidence());
+            copy.setWeightPercentage(c.getWeightPercentage());
+            copy.setMinimumLevelOrder(c.getMinimumLevelOrder());
             criteria.put(c.getUuid(), criteriaRepository.save(copy).getUuid());
         }
         Map<UUID, UUID> levels = new HashMap<>();

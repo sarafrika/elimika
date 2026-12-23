@@ -354,7 +354,8 @@ public class CourseAssessmentPreview {
                     continue;
                 }
                 pieces.add(new CourseCompetencyAttainmentDTO.Evidence(item.getUuid(), item.getTitle(), row.getRubricUuid(), row.getCriteriaUuid(),
-                        null, row.getEvidenceWeight(), row.getCountsAsFinal(), taskPct.get(item.getUuid()), now));
+                        null, row.getEvidenceWeight(), row.getCountsAsFinal(), row.getRequired(), row.getMinimumPercentage(),
+                        taskPct.get(item.getUuid()), now));
             }
             competencies.add(CompetencyAttainmentService.decide(CompetencyAttainmentService.outcomesOf(loaded.outcomes, competency), competency, pieces));
         }
