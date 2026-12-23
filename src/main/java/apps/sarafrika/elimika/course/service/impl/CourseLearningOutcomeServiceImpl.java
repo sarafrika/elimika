@@ -1,6 +1,6 @@
 package apps.sarafrika.elimika.course.service.impl;
 
-import apps.sarafrika.elimika.course.dto.CourseLearningOutcomeDTO;
+import apps.sarafrika.elimika.course.dto.CourseLearningOutcomesDTO;
 import apps.sarafrika.elimika.course.dto.CourseLearningOutcomesRequest;
 import apps.sarafrika.elimika.course.internal.EffectiveRubrics;
 import apps.sarafrika.elimika.course.internal.RubricVersions;
@@ -26,21 +26,25 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Locale;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * Learning outcomes follow the draft-over-live model, like prerequisites: a write to a live, approved
- * course lands on its shadow draft and is promoted with the rest of the edit.
+ * Learning outcomes and competencies follow the draft-over-live model, like prerequisites: a write to a
+ * live, approved course lands on its shadow draft and is promoted with the rest of the edit.
  * <p>
- * Each outcome develops one or more competencies, named by the creator, and each competency names the
- * rubrics that evidence it. The rubrics linked across the outcomes are the course's master rubric.
+ * Outcomes and competencies are two lists of the course. A competency, named by the creator, serves
+ * one or more outcomes and names the rubrics that evidence it; the rubrics linked across the
+ * competencies are the course's master rubric. Each row carries a code (CLO-nn, CMP-nn) given when it
+ * is created and never reused in the course.
  * <p>
  * The outcome rows are the source; {@code courses.objectives} is rewritten from them as a list so the
  * catalogue, course pages and search, which all read that text, keep showing the outcomes.
@@ -50,6 +54,9 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Transactional
 public class CourseLearningOutcomeServiceImpl implements CourseLearningOutcomeService {
+
+    static final String OUTCOME_CODE = "CLO";
+    static final String COMPETENCY_CODE = "CMP";
 
     private final CourseLearningOutcomeRepository outcomeRepository;
     private final CourseLearningOutcomeCompetencyRepository competencyRepository;
@@ -62,55 +69,58 @@ public class CourseLearningOutcomeServiceImpl implements CourseLearningOutcomeSe
 
     @Override
     @Transactional(readOnly = true)
-    public List<CourseLearningOutcomeDTO> getOutcomes(UUID courseUuid) {
+    public CourseLearningOutcomesDTO getOutcomes(UUID courseUuid) {
         // Same visibility as GET /courses/{uuid}: not found for a caller who may not read the course.
         courseService.getVisibleCourseByUuid(courseUuid);
-        return toDtos(outcomeRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(courseUuid));
+        return toDto(courseUuid);
     }
 
     @Override
-    public List<CourseLearningOutcomeDTO> replaceOutcomes(UUID courseUuid, CourseLearningOutcomesRequest request) {
+    public CourseLearningOutcomesDTO replaceOutcomes(UUID courseUuid, CourseLearningOutcomesRequest request) {
         Course course = courseRepository.findByUuid(courseUuid)
                 .orElseThrow(() -> new ResourceNotFoundException("Course not found with UUID: " + courseUuid));
         UUID targetCourseUuid = courseDraftService.resolveEditableCourseUuid(courseUuid);
-        List<CourseLearningOutcome> current = outcomeRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(targetCourseUuid);
-        Map<UUID, List<CourseLearningOutcomeCompetency>> currentCompetencies = competenciesOf(current);
-        List<CourseLearningOutcomesRequest.Item> items = request.outcomes();
-        validate(items);
-
-        boolean changed = apply(targetCourseUuid, items, current, currentCompetencies);
+        validate(request);
+        boolean changed = apply(targetCourseUuid, request);
         if (changed) {
             Course target = targetCourseUuid.equals(courseUuid) ? course : courseRepository.findByUuid(targetCourseUuid)
                     .orElseThrow(() -> new ResourceNotFoundException("Course not found with UUID: " + targetCourseUuid));
-            target.setObjectives(objectivesText(items));
+            target.setObjectives(objectivesText(request.outcomes()));
             courseRepository.save(target);
         }
-
         if (changed && !targetCourseUuid.equals(courseUuid) && course.getParentCourseUuid() == null) {
             coursePendingEditService.submitOrRefresh(courseUuid, targetCourseUuid);
             log.info("Learning outcome change to live course {} routed to draft {} for review", courseUuid, targetCourseUuid);
         }
-        return toDtos(outcomeRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(targetCourseUuid));
+        return toDto(targetCourseUuid);
     }
 
     /**
-     * An outcome names each competency once (ignoring case), and each competency names each existing
-     * rubric once.
+     * The course names each competency once (ignoring case); each competency serves at least one
+     * outcome of the request, each named once, and names each existing rubric once.
      */
-    private void validate(List<CourseLearningOutcomesRequest.Item> items) {
-        for (CourseLearningOutcomesRequest.Item item : items) {
-            Set<String> names = new HashSet<>();
-            for (CourseLearningOutcomesRequest.Competency competency : item.competencies()) {
-                String name = competency.cleanName();
-                if (name.isEmpty()) {
-                    throw new IllegalArgumentException("A competency needs a name on \"" + item.description().trim() + "\"");
-                }
-                if (!names.add(key(name))) {
-                    throw new IllegalArgumentException("An outcome names each competency once: \"" + name
-                            + "\" is repeated on \"" + item.description().trim() + "\"");
-                }
-                EffectiveRubrics.requireValid(competency.rubrics(), assessmentRubricRepository);
+    private void validate(CourseLearningOutcomesRequest request) {
+        int outcomes = request.outcomes().size();
+        Set<String> names = new HashSet<>();
+        for (CourseLearningOutcomesRequest.Competency competency : request.competencies()) {
+            String name = competency.cleanName();
+            if (name.isEmpty()) {
+                throw new IllegalArgumentException("Every competency needs a name");
             }
+            if (!names.add(key(name))) {
+                throw new IllegalArgumentException("A course names each competency once: \"" + name + "\" is repeated");
+            }
+            Set<Integer> seen = new HashSet<>();
+            for (Integer index : competency.outcomes()) {
+                if (index == null || index < 0 || index >= outcomes) {
+                    throw new IllegalArgumentException("Competency \"" + name + "\" names outcome position " + index
+                            + ", but the request has " + outcomes + " outcome(s)");
+                }
+                if (!seen.add(index)) {
+                    throw new IllegalArgumentException("Competency \"" + name + "\" names outcome position " + index + " twice");
+                }
+            }
+            EffectiveRubrics.requireValid(competency.rubrics(), assessmentRubricRepository);
         }
     }
 
@@ -119,91 +129,85 @@ public class CourseLearningOutcomeServiceImpl implements CourseLearningOutcomeSe
     }
 
     /**
-     * Lays the list down in order. An item naming one of the course's outcomes keeps that row (and its
-     * uuid); any other item is a new row, and rows no item names are deleted. Under each kept outcome
-     * its competencies are matched the same way, by uuid or else by skill.
+     * Lays both lists down in order. An item naming one of the course's rows keeps that row (its uuid
+     * and code); any other item is a new row with the next unused code, and rows no item names are
+     * deleted. A competency without a uuid whose name the course already has reuses that row.
      *
      * @return whether anything changed
      */
-    private boolean apply(UUID courseUuid, List<CourseLearningOutcomesRequest.Item> items,
-                          List<CourseLearningOutcome> current,
-                          Map<UUID, List<CourseLearningOutcomeCompetency>> currentCompetencies) {
-        Map<UUID, CourseLearningOutcome> byUuid = current.stream()
-                .collect(Collectors.toMap(CourseLearningOutcome::getUuid, Function.identity()));
-        Set<UUID> kept = new HashSet<>();
-        List<CourseLearningOutcome> desired = new ArrayList<>(items.size());
+    private boolean apply(UUID courseUuid, CourseLearningOutcomesRequest request) {
+        List<CourseLearningOutcome> currentOutcomes = outcomeRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(courseUuid);
+        List<CourseLearningOutcomeCompetency> currentCompetencies =
+                competencyRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(courseUuid);
         boolean changed = false;
-        for (int index = 0; index < items.size(); index++) {
-            CourseLearningOutcomesRequest.Item item = items.get(index);
-            CourseLearningOutcome row = item.uuid() == null ? null : byUuid.get(item.uuid());
-            if (row == null || !kept.add(row.getUuid())) {
-                row = new CourseLearningOutcome(courseUuid, null, null);
+
+        // Outcomes.
+        Map<UUID, CourseLearningOutcome> outcomesByUuid = currentOutcomes.stream()
+                .collect(Collectors.toMap(CourseLearningOutcome::getUuid, Function.identity()));
+        Codes outcomeCodes = new Codes(OUTCOME_CODE, currentOutcomes.stream().map(CourseLearningOutcome::getCode).toList());
+        Set<UUID> keptOutcomes = new HashSet<>();
+        List<CourseLearningOutcome> desiredOutcomes = new ArrayList<>(request.outcomes().size());
+        for (int index = 0; index < request.outcomes().size(); index++) {
+            CourseLearningOutcomesRequest.Item item = request.outcomes().get(index);
+            CourseLearningOutcome row = item.uuid() == null ? null : outcomesByUuid.get(item.uuid());
+            if (row == null || !keptOutcomes.add(row.getUuid())) {
+                row = new CourseLearningOutcome(courseUuid, outcomeCodes.take(), null, null);
                 changed = true;
             }
-            String description = item.description().trim();
             int displayOrder = index + 1;
-            if (!description.equals(row.getDescription()) || !Objects.equals(row.getDisplayOrder(), displayOrder)) {
-                row.setDescription(description);
+            if (!item.cleanDescription().equals(row.getDescription())
+                    || row.getLearningDomain() != item.learningDomain()
+                    || !Objects.equals(item.cleanConditions(), row.getConditions())
+                    || !Objects.equals(item.cleanStandard(), row.getPerformanceStandard())
+                    || !Objects.equals(row.getDisplayOrder(), displayOrder)) {
+                row.setDescription(item.cleanDescription());
+                row.setLearningDomain(item.learningDomain());
+                row.setConditions(item.cleanConditions());
+                row.setPerformanceStandard(item.cleanStandard());
                 row.setDisplayOrder(displayOrder);
                 changed = true;
             }
-            desired.add(row);
+            desiredOutcomes.add(row);
         }
-        List<CourseLearningOutcome> removed = current.stream().filter(row -> !kept.contains(row.getUuid())).toList();
-        if (!removed.isEmpty()) {
-            // Their competencies go with them (ON DELETE CASCADE).
-            outcomeRepository.deleteAll(removed);
+        List<CourseLearningOutcome> removedOutcomes = currentOutcomes.stream()
+                .filter(row -> !keptOutcomes.contains(row.getUuid())).toList();
+        if (!removedOutcomes.isEmpty()) {
+            outcomeRepository.deleteAll(removedOutcomes);
             changed = true;
         }
-        List<CourseLearningOutcome> saved = outcomeRepository.saveAll(desired);
+        List<CourseLearningOutcome> savedOutcomes = outcomeRepository.saveAll(desiredOutcomes);
 
-        List<CourseLearningOutcomeCompetency> staleCompetencies = new ArrayList<>();
-        List<CourseLearningOutcomeCompetency> desiredCompetencies = new ArrayList<>();
-        for (int index = 0; index < items.size(); index++) {
-            CourseLearningOutcome outcome = saved.get(index);
-            List<CourseLearningOutcomeCompetency> existing = kept.contains(outcome.getUuid())
-                    ? currentCompetencies.getOrDefault(outcome.getUuid(), List.of())
-                    : List.of();
-            changed |= applyCompetencies(outcome, items.get(index).competencies(), existing,
-                    desiredCompetencies, staleCompetencies);
-        }
-        if (!staleCompetencies.isEmpty()) {
-            // Before the inserts, so a name moved from a removed row to a new one does not collide.
-            competencyRepository.deleteAll(staleCompetencies);
-            competencyRepository.flush();
-            changed = true;
-        }
-        competencyRepository.saveAll(desiredCompetencies);
-        return changed;
-    }
-
-    private boolean applyCompetencies(CourseLearningOutcome outcome,
-                                      List<CourseLearningOutcomesRequest.Competency> wanted,
-                                      List<CourseLearningOutcomeCompetency> existing,
-                                      List<CourseLearningOutcomeCompetency> desired,
-                                      List<CourseLearningOutcomeCompetency> stale) {
-        Map<UUID, CourseLearningOutcomeCompetency> byUuid = existing.stream()
+        // Competencies.
+        Map<UUID, CourseLearningOutcomeCompetency> byUuid = currentCompetencies.stream()
                 .collect(Collectors.toMap(CourseLearningOutcomeCompetency::getUuid, Function.identity()));
-        Map<String, CourseLearningOutcomeCompetency> byName = existing.stream()
+        Map<String, CourseLearningOutcomeCompetency> byName = currentCompetencies.stream()
                 .collect(Collectors.toMap(row -> key(row.getName()), Function.identity(), (first, second) -> first));
-        Set<UUID> kept = new HashSet<>();
-        boolean changed = false;
-        for (int index = 0; index < wanted.size(); index++) {
-            CourseLearningOutcomesRequest.Competency item = wanted.get(index);
-            CourseLearningOutcomeCompetency row = item.uuid() == null ? null : byUuid.get(item.uuid());
+        Codes competencyCodes = new Codes(COMPETENCY_CODE,
+                currentCompetencies.stream().map(CourseLearningOutcomeCompetency::getCode).toList());
+        Set<UUID> keptCompetencies = new HashSet<>();
+        List<CourseLearningOutcomeCompetency> desired = new ArrayList<>();
+        for (int index = 0; index < request.competencies().size(); index++) {
+            CourseLearningOutcomesRequest.Competency item = request.competencies().get(index);
             String name = item.cleanName();
+            CourseLearningOutcomeCompetency row = item.uuid() == null ? null : byUuid.get(item.uuid());
             if (row == null) {
                 row = byName.get(key(name));
             }
-            if (row == null || !kept.add(row.getUuid())) {
-                row = new CourseLearningOutcomeCompetency(outcome.getUuid(), null, List.of(), null);
+            if (row == null || !keptCompetencies.add(row.getUuid())) {
+                row = new CourseLearningOutcomeCompetency(courseUuid, competencyCodes.take(), null, List.of(), List.of(), null);
                 changed = true;
             }
+            List<UUID> outcomes = item.outcomes().stream().map(i -> savedOutcomes.get(i).getUuid()).toList();
             List<UUID> rubrics = List.copyOf(item.rubrics());
             int displayOrder = index + 1;
-            if (!name.equals(row.getName()) || !rubrics.equals(row.getRubricUuids())
+            if (!name.equals(row.getName()) || !Objects.equals(item.cleanDescription(), row.getDescription())
+                    || !Objects.equals(item.cleanLevel(), row.getLevel())
+                    || !outcomes.equals(row.getOutcomeUuids()) || !rubrics.equals(row.getRubricUuids())
                     || !Objects.equals(row.getDisplayOrder(), displayOrder)) {
                 row.setName(name);
+                row.setDescription(item.cleanDescription());
+                row.setLevel(item.cleanLevel());
+                row.setOutcomeUuids(new ArrayList<>(outcomes));
                 row.setRubricUuids(new ArrayList<>(rubrics));
                 row.setDisplayOrder(displayOrder);
                 changed = true;
@@ -225,7 +229,15 @@ public class CourseLearningOutcomeServiceImpl implements CourseLearningOutcomeSe
             }
             desired.add(row);
         }
-        existing.stream().filter(row -> !kept.contains(row.getUuid())).forEach(stale::add);
+        List<CourseLearningOutcomeCompetency> stale = currentCompetencies.stream()
+                .filter(row -> !keptCompetencies.contains(row.getUuid())).toList();
+        if (!stale.isEmpty()) {
+            // Before the inserts, so a name moved from a removed row to a new one does not collide.
+            competencyRepository.deleteAll(stale);
+            competencyRepository.flush();
+            changed = true;
+        }
+        competencyRepository.saveAll(desired);
         return changed;
     }
 
@@ -235,66 +247,79 @@ public class CourseLearningOutcomeServiceImpl implements CourseLearningOutcomeSe
             return null;
         }
         return items.stream()
-                .map(item -> "<li>" + item.description().trim()
+                .map(item -> "<li>" + item.cleanDescription()
                         .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") + "</li>")
                 .collect(Collectors.joining("", "<ul>", "</ul>"));
     }
 
-    private Map<UUID, List<CourseLearningOutcomeCompetency>> competenciesOf(List<CourseLearningOutcome> outcomes) {
-        if (outcomes.isEmpty()) {
-            return Map.of();
-        }
-        Map<UUID, List<CourseLearningOutcomeCompetency>> byOutcome = new HashMap<>();
-        for (CourseLearningOutcomeCompetency competency : competencyRepository
-                .findByOutcomeUuidInOrderByDisplayOrderAscIdAsc(outcomes.stream().map(CourseLearningOutcome::getUuid).toList())) {
-            byOutcome.computeIfAbsent(competency.getOutcomeUuid(), key -> new ArrayList<>()).add(competency);
-        }
-        return byOutcome;
+    private CourseLearningOutcomesDTO toDto(UUID courseUuid) {
+        List<CourseLearningOutcome> outcomes = outcomeRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(courseUuid);
+        List<CourseLearningOutcomeCompetency> competencies = competencyRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(courseUuid);
+        return toDto(courseUuid, outcomes, competencies, assessmentRubricRepository, rubricVersions);
     }
 
-    private List<CourseLearningOutcomeDTO> toDtos(List<CourseLearningOutcome> rows) {
-        if (rows.isEmpty()) {
-            return List.of();
-        }
-        Map<UUID, List<CourseLearningOutcomeCompetency>> competencies = competenciesOf(rows);
-        List<CourseLearningOutcomeCompetency> all = competencies.values().stream().flatMap(List::stream).toList();
-        List<AssessmentRubric> allRubrics = assessmentRubricRepository.findByUuidIn(all.stream()
-                .flatMap(row -> row.getRubricUuids().stream()).distinct().toList());
+    /** The two lists as the API shows them; shared with the preview so both describe a course the same way. */
+    public static CourseLearningOutcomesDTO toDto(UUID courseUuid, List<CourseLearningOutcome> outcomes,
+                                                  List<CourseLearningOutcomeCompetency> competencies,
+                                                  AssessmentRubricRepository assessmentRubricRepository,
+                                                  RubricVersions rubricVersions) {
+        List<UUID> rubricUuids = competencies.stream().flatMap(row -> row.getRubricUuids().stream()).distinct().toList();
         // Each linked rubric with its version standing, so the editor can offer an upgrade to a newer version.
-        Map<UUID, CourseLearningOutcomeDTO.Rubric> rubrics = new HashMap<>();
-        for (AssessmentRubric rubric : allRubrics) {
+        Map<UUID, CourseLearningOutcomesDTO.Rubric> rubrics = new HashMap<>();
+        for (AssessmentRubric rubric : rubricUuids.isEmpty() ? List.<AssessmentRubric>of() : assessmentRubricRepository.findByUuidIn(rubricUuids)) {
             AssessmentRubric latest = rubricVersions.latestOf(rubric);
-            rubrics.put(rubric.getUuid(), new CourseLearningOutcomeDTO.Rubric(rubric.getUuid(),
+            rubrics.put(rubric.getUuid(), new CourseLearningOutcomesDTO.Rubric(rubric.getUuid(),
                     Objects.toString(rubric.getTitle(), ""), RubricVersions.versionOf(rubric),
                     latest.getUuid().equals(rubric.getUuid()) ? null : latest.getUuid()));
         }
-        return rows.stream()
-                .map(row -> new CourseLearningOutcomeDTO(
-                        row.getUuid(),
-                        row.getCourseUuid(),
-                        row.getDescription(),
-                        competencies.getOrDefault(row.getUuid(), List.of()).stream()
-                                .map(competency -> toDto(competency, rubrics))
-                                .toList(),
+        List<CourseLearningOutcomesDTO.Outcome> outcomeDtos = outcomes.stream()
+                .map(row -> new CourseLearningOutcomesDTO.Outcome(row.getUuid(), row.getCode(), row.getDescription(),
+                        row.getLearningDomain(), row.getConditions(), row.getPerformanceStandard(),
+                        competencies.stream().filter(c -> c.servesOutcome(row.getUuid()))
+                                .map(CourseLearningOutcomeCompetency::getUuid).toList(),
                         row.getDisplayOrder() == null ? 0 : row.getDisplayOrder()))
                 .toList();
+        List<CourseLearningOutcomesDTO.Competency> competencyDtos = competencies.stream()
+                .map(row -> new CourseLearningOutcomesDTO.Competency(row.getUuid(), row.getCode(), row.getName(),
+                        row.getDescription(), row.getLevel(), List.copyOf(row.getOutcomeUuids()), List.copyOf(row.getRubricUuids()),
+                        row.getRubricUuids().stream()
+                                .map(uuid -> rubrics.getOrDefault(uuid, new CourseLearningOutcomesDTO.Rubric(uuid, null, null, null)))
+                                .toList(),
+                        row.getAttainmentThresholdPercentage(), row.getMinimumQualifyingTasks(), row.getEvidenceAggregation(),
+                        row.getRequiredForCompletion(), row.getFinalEvidenceRequired(), row.getWalletEligible(),
+                        row.getDisplayOrder() == null ? 0 : row.getDisplayOrder()))
+                .toList();
+        return new CourseLearningOutcomesDTO(courseUuid, outcomeDtos, competencyDtos);
     }
 
-    private static CourseLearningOutcomeDTO.Competency toDto(CourseLearningOutcomeCompetency row,
-                                                            Map<UUID, CourseLearningOutcomeDTO.Rubric> rubrics) {
-        return new CourseLearningOutcomeDTO.Competency(
-                row.getUuid(),
-                row.getName(),
-                List.copyOf(row.getRubricUuids()),
-                row.getRubricUuids().stream()
-                        .map(uuid -> rubrics.getOrDefault(uuid, new CourseLearningOutcomeDTO.Rubric(uuid, null, null, null)))
-                        .toList(),
-                row.getAttainmentThresholdPercentage(),
-                row.getMinimumQualifyingTasks(),
-                row.getEvidenceAggregation(),
-                row.getRequiredForCompletion(),
-                row.getFinalEvidenceRequired(),
-                row.getWalletEligible(),
-                row.getDisplayOrder() == null ? 0 : row.getDisplayOrder());
+    /** Hands out PREFIX-nn codes above every number the course has used, so a code is never reused. */
+    static final class Codes {
+        private static final Pattern NUMBER = Pattern.compile("-(\\d+)$");
+        private final String prefix;
+        private final Set<String> used = new HashSet<>();
+        private int next;
+
+        Codes(String prefix, Collection<String> existing) {
+            this.prefix = prefix;
+            for (String code : existing) {
+                if (code == null) {
+                    continue;
+                }
+                used.add(code);
+                Matcher matcher = NUMBER.matcher(code);
+                if (matcher.find()) {
+                    next = Math.max(next, Integer.parseInt(matcher.group(1)));
+                }
+            }
+        }
+
+        String take() {
+            String code;
+            do {
+                code = prefix + "-" + String.format("%02d", ++next);
+            } while (used.contains(code));
+            used.add(code);
+            return code;
+        }
     }
 }

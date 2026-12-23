@@ -260,14 +260,16 @@ class CourseAssessmentPreviewIntegrationTest {
     }
 
     private CourseLearningOutcome outcome(Course course, String description) {
-        return outcomeRepository.saveAndFlush(new CourseLearningOutcome(course.getUuid(), description,
-                outcomeRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(course.getUuid()).size() + 1));
+        int next = outcomeRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(course.getUuid()).size() + 1;
+        return outcomeRepository.saveAndFlush(new CourseLearningOutcome(course.getUuid(),
+                String.format("CLO-%02d", next), description, next));
     }
 
     private CourseLearningOutcomeCompetency competency(CourseLearningOutcome outcome, String name, String threshold,
                                                        int minimumTasks, boolean finalRequired) {
-        CourseLearningOutcomeCompetency competency = new CourseLearningOutcomeCompetency(outcome.getUuid(), name, List.of(),
-                competencyRepository.findByOutcomeUuidOrderByDisplayOrderAscIdAsc(outcome.getUuid()).size() + 1);
+        int next = competencyRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(outcome.getCourseUuid()).size() + 1;
+        CourseLearningOutcomeCompetency competency = new CourseLearningOutcomeCompetency(outcome.getCourseUuid(),
+                String.format("CMP-%02d", next), name, List.of(outcome.getUuid()), List.of(), next);
         competency.setAttainmentThresholdPercentage(new BigDecimal(threshold));
         competency.setMinimumQualifyingTasks(minimumTasks);
         competency.setFinalEvidenceRequired(finalRequired);

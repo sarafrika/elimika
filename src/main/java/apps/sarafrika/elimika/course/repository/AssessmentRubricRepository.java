@@ -133,8 +133,7 @@ public interface AssessmentRubricRepository extends JpaRepository<AssessmentRubr
                 SELECT 1 FROM courses c
                 WHERE c.status = 'published'
                   AND c.uuid IN (
-                    SELECT o.course_uuid FROM course_learning_outcome_competencies k
-                        JOIN course_learning_outcomes o ON o.uuid = k.outcome_uuid
+                    SELECT k.course_uuid FROM course_learning_outcome_competencies k
                         WHERE k.rubric_uuids @> ARRAY[CAST(:rubricUuid AS uuid)]
                     UNION
                     SELECT course_uuid FROM course_assessments WHERE rubric_uuids @> ARRAY[CAST(:rubricUuid AS uuid)]
@@ -157,8 +156,7 @@ public interface AssessmentRubricRepository extends JpaRepository<AssessmentRubr
     @Query(value = """
             SELECT course_uuid FROM course_rubric_associations WHERE rubric_uuid = :rubricUuid
             UNION
-            SELECT o.course_uuid FROM course_learning_outcome_competencies k
-                JOIN course_learning_outcomes o ON o.uuid = k.outcome_uuid
+            SELECT k.course_uuid FROM course_learning_outcome_competencies k
                 WHERE k.rubric_uuids @> ARRAY[CAST(:rubricUuid AS uuid)]
             UNION
             SELECT course_uuid FROM course_assessments WHERE rubric_uuids @> ARRAY[CAST(:rubricUuid AS uuid)]

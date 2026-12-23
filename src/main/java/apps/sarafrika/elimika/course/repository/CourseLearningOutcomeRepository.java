@@ -15,7 +15,7 @@ public interface CourseLearningOutcomeRepository extends JpaRepository<CourseLea
     List<CourseLearningOutcome> findByCourseUuidOrderByDisplayOrderAscIdAsc(UUID courseUuid);
 
     /**
-     * The course's master rubric: every rubric a competency of one of its outcomes links. Counts the
+     * The course's master rubric: every rubric one of its competencies links. Counts the
      * live course when it is a shadow draft, and the shadow draft when it is live, since components and
      * line items are written on either side of a pending edit (line items always on the live course).
      */
@@ -23,8 +23,7 @@ public interface CourseLearningOutcomeRepository extends JpaRepository<CourseLea
             SELECT DISTINCT r.rubric_uuid
             FROM course_learning_outcome_competencies k
                      CROSS JOIN LATERAL UNNEST(k.rubric_uuids) AS r(rubric_uuid)
-                     JOIN course_learning_outcomes o ON o.uuid = k.outcome_uuid
-                     JOIN courses c ON c.uuid = o.course_uuid
+                     JOIN courses c ON c.uuid = k.course_uuid
             WHERE COALESCE(c.parent_course_uuid, c.uuid) =
                   (SELECT COALESCE(parent_course_uuid, uuid) FROM courses WHERE uuid = :courseUuid)
             """, nativeQuery = true)

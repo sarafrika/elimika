@@ -16,8 +16,10 @@ import java.util.UUID;
 public record CourseCompetencyAttainmentDTO(
         @JsonProperty("competency_uuid") UUID competencyUuid,
         @JsonProperty("competency_name") String competencyName,
-        @JsonProperty("outcome_uuid") UUID outcomeUuid,
-        @JsonProperty("outcome_description") String outcomeDescription,
+        @Schema(description = "CMP-nn")
+        @JsonProperty("competency_code") String competencyCode,
+        @Schema(description = "The outcomes the competency serves")
+        @JsonProperty("outcomes") List<Outcome> outcomes,
         @JsonProperty("attainment_threshold_percentage") BigDecimal attainmentThresholdPercentage,
         @JsonProperty("minimum_qualifying_tasks") Integer minimumQualifyingTasks,
         @JsonProperty("evidence_aggregation") CompetencyEvidenceAggregation evidenceAggregation,
@@ -32,6 +34,14 @@ public record CourseCompetencyAttainmentDTO(
         @JsonProperty("status") CompetencyAttainmentStatus status,
         @JsonProperty("evidence") List<Evidence> evidence
 ) {
+    @Schema(name = "CourseCompetencyAttainmentOutcome")
+    public record Outcome(
+            @JsonProperty("uuid") UUID uuid,
+            @JsonProperty("code") String code,
+            @JsonProperty("description") String description
+    ) {
+    }
+
     @Schema(name = "CourseCompetencyAttainmentEvidence")
     public record Evidence(
             @JsonProperty("line_item_uuid") UUID lineItemUuid,
