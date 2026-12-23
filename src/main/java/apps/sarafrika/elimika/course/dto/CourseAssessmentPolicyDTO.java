@@ -1,5 +1,7 @@
 package apps.sarafrika.elimika.course.dto;
 
+import apps.sarafrika.elimika.course.util.enums.OptionalWorkRule;
+import apps.sarafrika.elimika.course.util.enums.MissingWorkRule;
 import apps.sarafrika.elimika.course.util.enums.MandatoryTaskFailure;
 import apps.sarafrika.elimika.course.util.enums.SelectedAttempt;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -39,6 +41,12 @@ public record CourseAssessmentPolicyDTO(
         @DecimalMin(value = "0", message = "The reassessment cap must be between 0 and 100")
         @DecimalMax(value = "100", message = "The reassessment cap must be between 0 and 100")
         @JsonProperty("reassessment_cap_percentage") BigDecimal reassessmentCapPercentage,
+        @Schema(description = "**[OPTIONAL]** A required task with no score: hold_incomplete (default) holds the result, score_zero counts it as zero unless it is a must-pass task.")
+        @JsonProperty("missing_required_task") MissingWorkRule missingRequiredTask,
+        @Schema(description = "**[OPTIONAL]** An optional task with no score: leave_out (default) of the total, or score_zero.")
+        @JsonProperty("optional_task_without_score") OptionalWorkRule optionalTaskWithoutScore,
+        @Schema(description = "**[OPTIONAL]** A rating below a criterion minimum a task sets: block_completion (default) holds the course result, zero_task scores that task zero unless the task is a must-pass task.")
+        @JsonProperty("mandatory_criterion_failure") MandatoryTaskFailure mandatoryCriterionFailure,
         @Schema(description = "**[READ-ONLY]** Whether the course has saved a policy; false means the defaults apply.", accessMode = Schema.AccessMode.READ_ONLY)
         @JsonProperty("saved") Boolean saved,
         @Schema(description = "**[READ-ONLY]**", accessMode = Schema.AccessMode.READ_ONLY)

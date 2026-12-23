@@ -1,5 +1,9 @@
 package apps.sarafrika.elimika.course.dto;
 
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.DecimalMax;
+import apps.sarafrika.elimika.course.util.enums.OptionalWorkRule;
+import apps.sarafrika.elimika.course.util.enums.MissingWorkRule;
 import apps.sarafrika.elimika.course.util.enums.CourseAssessmentAggregationStrategy;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -194,8 +198,27 @@ public record CourseAssessmentDTO(
                 requiredMode = Schema.RequiredMode.NOT_REQUIRED
         )
         @JsonProperty("rubric_uuids")
-        List<UUID> rubricUuids
-
+        List<UUID> rubricUuids,
+        @Schema(description = "**[OPTIONAL]** The component's own pass mark, in percent; the course pass mark when omitted.", example = "70")
+        @DecimalMin(value = "0", message = "A component pass mark must be between 0 and 100")
+        @DecimalMax(value = "100", message = "A component pass mark must be between 0 and 100")
+        @JsonProperty("pass_mark_percentage")
+        BigDecimal passMarkPercentage,
+        @Schema(description = "**[OPTIONAL]** The component must reach its pass mark or the course result is a mandatory fail. False when omitted.")
+        @JsonProperty("must_pass")
+        Boolean mustPass,
+        @Schema(description = "**[OPTIONAL]** Whether tasks in this component may be retaken. True when omitted.")
+        @JsonProperty("allow_reassessment")
+        Boolean allowReassessment,
+        @Schema(description = "**[OPTIONAL]** A required task with no score: inherit (the policy), hold_incomplete or score_zero.")
+        @JsonProperty("missing_work")
+        MissingWorkRule missingWork,
+        @Schema(description = "**[OPTIONAL]** An optional task with no score: inherit (the policy), leave_out or score_zero.")
+        @JsonProperty("optional_work")
+        OptionalWorkRule optionalWork,
+        @Schema(description = "**[OPTIONAL]** Whether a moderator may exempt a learner from a task of this component. True when omitted.")
+        @JsonProperty("can_be_exempted")
+        Boolean canBeExempted
 ) {
 
     /** The rubric list the caller asked for: {@code rubric_uuids}, else {@code rubric_uuid} as one rubric, else null (not given). */
@@ -317,6 +340,7 @@ public record CourseAssessmentDTO(
         return switch (aggregationStrategy) {
             case POINTS_SUM -> "Points sum";
             case WEIGHTED_AVERAGE -> "Weighted line items";
+            case EQUAL -> "Equal shares";
         };
     }
 }

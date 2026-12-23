@@ -1,5 +1,8 @@
 package apps.sarafrika.elimika.course.service.impl;
 
+import apps.sarafrika.elimika.course.util.enums.TaskDeliveryContext;
+import apps.sarafrika.elimika.course.util.enums.OptionalWorkRule;
+import apps.sarafrika.elimika.course.util.enums.MissingWorkRule;
 import apps.sarafrika.elimika.course.dto.CourseEditDiffDTO;
 import apps.sarafrika.elimika.course.model.AssessmentRubric;
 import apps.sarafrika.elimika.course.model.RubricCriteria;
@@ -178,11 +181,15 @@ public class CourseDraftServiceImpl implements CourseDraftService {
      * criterion, weight, required, minimum), line item criteria their {@code minimum_level_order} and
      * evidence rows {@code required} and {@code minimum_percentage}. Rubric snapshots carry each
      * criterion's observable evidence, master weight and minimum rating.
+     * 12 — components carry their pass mark, must-pass, reassessment, missing-work, optional-work and
+     * exemption rules; line items their classification (formative, required, final assessment,
+     * reassessment, academic-only with reason, cumulative with reason and earlier outcome codes,
+     * delivery context, expected minutes).
      * <p>
      * Rows written before this field existed have no {@code schema_version} key at all; read
      * an absent key as 1.
      */
-    static final int SNAPSHOT_SCHEMA_VERSION = 11;
+    static final int SNAPSHOT_SCHEMA_VERSION = 12;
 
     // ---------------------------------------------------------------- open / find
 
@@ -1303,6 +1310,17 @@ public class CourseDraftServiceImpl implements CourseDraftService {
             }
             assessment.setRubricUuids(rubricUuids(node));
             assessment.setActive(bool(node, "active"));
+            // v12 structure fields; an older row keeps the entity defaults.
+            if (node.has("must_pass")) {
+                assessment.setPassMarkPercentage(decimal(node, "pass_mark_percentage"));
+                assessment.setMustPass(Boolean.TRUE.equals(bool(node, "must_pass")));
+                assessment.setAllowReassessment(!Boolean.FALSE.equals(bool(node, "allow_reassessment")));
+                MissingWorkRule missing = MissingWorkRule.fromValue(text(node, "missing_work"));
+                assessment.setMissingWork(missing == null ? MissingWorkRule.INHERIT : missing);
+                OptionalWorkRule optional = OptionalWorkRule.fromValue(text(node, "optional_work"));
+                assessment.setOptionalWork(optional == null ? OptionalWorkRule.INHERIT : optional);
+                assessment.setCanBeExempted(!Boolean.FALSE.equals(bool(node, "can_be_exempted")));
+            }
             CourseAssessment saved = assessmentRepository.save(assessment);
 
             for (JsonNode itemNode : node.path("line_items")) {
@@ -1321,6 +1339,26 @@ public class CourseDraftServiceImpl implements CourseDraftService {
                 item.setDueAt(dueAt == null ? null : LocalDateTime.parse(dueAt));
                 item.setPassMarkPercentage(decimal(itemNode, "pass_mark_percentage"));
                 item.setMandatoryPass(Boolean.TRUE.equals(bool(itemNode, "mandatory_pass")));
+                if (itemNode.has("formative")) {
+                    item.setFormative(Boolean.TRUE.equals(bool(itemNode, "formative")));
+                    item.setRequired(!Boolean.FALSE.equals(bool(itemNode, "required")));
+                    item.setFinalAssessment(Boolean.TRUE.equals(bool(itemNode, "final_assessment")));
+                    item.setAllowReassessment(!Boolean.FALSE.equals(bool(itemNode, "allow_reassessment")));
+                    item.setAcademicOnly(Boolean.TRUE.equals(bool(itemNode, "academic_only")));
+                    item.setAcademicOnlyReason(text(itemNode, "academic_only_reason"));
+                    item.setCumulative(Boolean.TRUE.equals(bool(itemNode, "cumulative")));
+                    item.setCumulativeReason(text(itemNode, "cumulative_reason"));
+                    List<UUID> cumulativeOutcomes = new ArrayList<>();
+                    for (JsonNode code : itemNode.path("cumulative_outcome_codes")) {
+                        learningOutcomeRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(draftCourseUuid).stream()
+                                .filter(outcome -> Objects.equals(outcome.getCode(), text(code))).findFirst()
+                                .ifPresent(outcome -> cumulativeOutcomes.add(outcome.getUuid()));
+                    }
+                    item.setCumulativeOutcomeUuids(cumulativeOutcomes);
+                    TaskDeliveryContext delivery = TaskDeliveryContext.fromValue(text(itemNode, "delivery_context"));
+                    item.setDeliveryContext(delivery == null ? TaskDeliveryContext.INDEPENDENT : delivery);
+                    item.setExpectedMinutes(integer(itemNode, "expected_minutes"));
+                }
                 item.setDisplayOrder(integer(itemNode, "display_order"));
                 item.setRubricUuids(rubricUuids(itemNode));
                 item.setActive(bool(itemNode, "active"));
@@ -1719,6 +1757,12 @@ public class CourseDraftServiceImpl implements CourseDraftService {
             an.put("sync_class_attendance", assessment.getSyncClassAttendance());
             an.put("is_required", assessment.getIsRequired());
             an.put("per_lesson", assessment.getPerLesson());
+            an.put("pass_mark_percentage", dec(assessment.getPassMarkPercentage()));
+            an.put("must_pass", assessment.getMustPass());
+            an.put("allow_reassessment", assessment.getAllowReassessment());
+            an.put("missing_work", assessment.getMissingWork() == null ? null : assessment.getMissingWork().name());
+            an.put("optional_work", assessment.getOptionalWork() == null ? null : assessment.getOptionalWork().name());
+            an.put("can_be_exempted", assessment.getCanBeExempted());
             ArrayNode assessmentRubrics = an.putArray("rubric_uuids");
             assessment.getRubricUuids().forEach(rubricUuid -> {
                 assessmentRubrics.add(rubricUuid.toString());
@@ -1742,6 +1786,24 @@ public class CourseDraftServiceImpl implements CourseDraftService {
                 inode.put("due_at", item.getDueAt() == null ? null : item.getDueAt().toString());
                 inode.put("pass_mark_percentage", dec(item.getPassMarkPercentage()));
                 inode.put("mandatory_pass", item.getMandatoryPass());
+                inode.put("formative", item.getFormative());
+                inode.put("required", item.getRequired());
+                inode.put("final_assessment", item.getFinalAssessment());
+                inode.put("allow_reassessment", item.getAllowReassessment());
+                inode.put("academic_only", item.getAcademicOnly());
+                inode.put("academic_only_reason", item.getAcademicOnlyReason());
+                inode.put("cumulative", item.getCumulative());
+                inode.put("cumulative_reason", item.getCumulativeReason());
+                ArrayNode cumulativeOutcomes = inode.putArray("cumulative_outcome_codes");
+                if (item.getCumulativeOutcomeUuids() != null) {
+                    for (UUID outcomeUuid : item.getCumulativeOutcomeUuids()) {
+                        learningOutcomeRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(courseUuid).stream()
+                                .filter(outcome -> outcome.getUuid().equals(outcomeUuid)).findFirst()
+                                .ifPresent(outcome -> cumulativeOutcomes.add(outcome.getCode()));
+                    }
+                }
+                inode.put("delivery_context", item.getDeliveryContext() == null ? null : item.getDeliveryContext().name());
+                inode.put("expected_minutes", item.getExpectedMinutes());
                 inode.put("display_order", item.getDisplayOrder());
                 ArrayNode itemRubrics = inode.putArray("rubric_uuids");
                 item.getRubricUuids().forEach(rubricUuid -> {

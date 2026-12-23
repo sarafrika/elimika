@@ -1,5 +1,7 @@
 package apps.sarafrika.elimika.course.factory;
 
+import apps.sarafrika.elimika.course.util.enums.OptionalWorkRule;
+import apps.sarafrika.elimika.course.util.enums.MissingWorkRule;
 import apps.sarafrika.elimika.course.dto.CourseAssessmentDTO;
 import apps.sarafrika.elimika.course.model.CourseAssessment;
 import lombok.AccessLevel;
@@ -31,7 +33,13 @@ public class CourseAssessmentFactory {
                 courseAssessment.getLastModifiedDate(),
                 courseAssessment.getLastModifiedBy(),
                 courseAssessment.getPerLesson(),
-                List.copyOf(courseAssessment.getRubricUuids())
+                List.copyOf(courseAssessment.getRubricUuids()),
+                courseAssessment.getPassMarkPercentage(),
+                courseAssessment.getMustPass(),
+                courseAssessment.getAllowReassessment(),
+                courseAssessment.getMissingWork(),
+                courseAssessment.getOptionalWork(),
+                courseAssessment.getCanBeExempted()
         );
     }
 
@@ -52,6 +60,12 @@ public class CourseAssessmentFactory {
         courseAssessment.setSyncClassAttendance(dto.syncClassAttendance());
         courseAssessment.setIsRequired(dto.isRequired());
         courseAssessment.setPerLesson(dto.perLesson() == null ? Boolean.FALSE : dto.perLesson());
+        courseAssessment.setPassMarkPercentage(dto.passMarkPercentage());
+        courseAssessment.setMustPass(Boolean.TRUE.equals(dto.mustPass()));
+        courseAssessment.setAllowReassessment(dto.allowReassessment() == null || dto.allowReassessment());
+        courseAssessment.setMissingWork(dto.missingWork() == null ? MissingWorkRule.INHERIT : dto.missingWork());
+        courseAssessment.setOptionalWork(dto.optionalWork() == null ? OptionalWorkRule.INHERIT : dto.optionalWork());
+        courseAssessment.setCanBeExempted(dto.canBeExempted() == null || dto.canBeExempted());
         courseAssessment.setCreatedDate(dto.createdDate());
         courseAssessment.setCreatedBy(dto.createdBy());
         courseAssessment.setLastModifiedDate(dto.updatedDate());

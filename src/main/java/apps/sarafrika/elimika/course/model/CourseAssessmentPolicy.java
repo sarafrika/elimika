@@ -1,5 +1,7 @@
 package apps.sarafrika.elimika.course.model;
 
+import apps.sarafrika.elimika.course.util.enums.OptionalWorkRule;
+import apps.sarafrika.elimika.course.util.enums.MissingWorkRule;
 import apps.sarafrika.elimika.course.util.enums.MandatoryTaskFailure;
 import apps.sarafrika.elimika.course.util.enums.SelectedAttempt;
 import apps.sarafrika.elimika.shared.model.BaseEntity;
@@ -45,4 +47,17 @@ public class CourseAssessmentPolicy extends BaseEntity {
     /** A reassessment's percentage is capped here; 100 for no cap. */
     @Column(name = "reassessment_cap_percentage")
     private BigDecimal reassessmentCapPercentage = new BigDecimal("100.00");
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "missing_required_task")
+    private MissingWorkRule missingRequiredTask = MissingWorkRule.HOLD_INCOMPLETE;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "optional_task_without_score")
+    private OptionalWorkRule optionalTaskWithoutScore = OptionalWorkRule.LEAVE_OUT;
+
+    /** A rating below a criterion minimum: hold the course result, or score that task zero. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "mandatory_criterion_failure")
+    private MandatoryTaskFailure mandatoryCriterionFailure = MandatoryTaskFailure.BLOCK_COMPLETION;
 }

@@ -105,7 +105,8 @@ public class CompetencyAttainmentService {
                         : criterionGrades.get(new Key(item.getUuid(), row.getCriteriaUuid()));
                 pieces.add(new CourseCompetencyAttainmentDTO.Evidence(item.getUuid(), item.getTitle(), row.getRubricUuid(),
                         row.getCriteriaUuid(), row.getCriteriaUuid() == null ? null : criteriaNames.get(row.getCriteriaUuid()),
-                        row.getEvidenceWeight(), row.getCountsAsFinal(), row.getRequired(), row.getMinimumPercentage(),
+                        row.getEvidenceWeight(), Boolean.TRUE.equals(row.getCountsAsFinal()) || Boolean.TRUE.equals(item.getFinalAssessment()),
+                        row.getRequired(), row.getMinimumPercentage(),
                         graded == null ? null : graded.percentage(), graded == null ? null : graded.gradedAt()));
             }
             result.add(decide(outcomesOf(outcomes, competency), competency, pieces));

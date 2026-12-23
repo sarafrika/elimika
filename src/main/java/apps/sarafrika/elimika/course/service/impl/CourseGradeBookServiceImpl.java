@@ -1,5 +1,8 @@
 package apps.sarafrika.elimika.course.service.impl;
 
+import apps.sarafrika.elimika.course.util.enums.OptionalWorkRule;
+import apps.sarafrika.elimika.course.util.enums.MissingWorkRule;
+import apps.sarafrika.elimika.course.util.enums.TaskDeliveryContext;
 import apps.sarafrika.elimika.course.dto.CourseEnrollmentFeedbackDTO;
 import apps.sarafrika.elimika.course.dto.CourseGradeBandDTO;
 import apps.sarafrika.elimika.course.internal.LineItemGradedEvent;
@@ -790,6 +793,11 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
                 .map(assessment -> assessmentPolicies.effective(assessment.getCourseUuid()))
                 .orElse(null);
         int attempt = gradeRevisionRepository.findLatestRevisionNumber(lineItem.getUuid(), enrollmentUuid) + 1;
+        if (attempt > 1 && (Boolean.FALSE.equals(lineItem.getAllowReassessment())
+                || courseAssessmentRepository.findByUuid(lineItem.getCourseAssessmentUuid())
+                .map(assessment -> Boolean.FALSE.equals(assessment.getAllowReassessment())).orElse(false))) {
+            throw new IllegalArgumentException("\"" + lineItem.getTitle() + "\" cannot be retaken: reassessment is not allowed for it");
+        }
         if (policy != null && policy.maxAttempts() != null && attempt > policy.maxAttempts()) {
             throw new IllegalArgumentException("This course allows " + policy.maxAttempts() + " attempt"
                     + (policy.maxAttempts() == 1 ? "" : "s") + " at a task; attempt " + attempt + " is not permitted");
@@ -804,6 +812,7 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         score.setGradedAt(gradedAt != null ? gradedAt : LocalDateTime.now(ZoneOffset.UTC));
         score.setGradedByUuid(gradedByUuid);
         score.setExcused(Boolean.FALSE);
+        score.setCriteriaGateFailed(Boolean.FALSE);
         applyScoreValues(score, scoreValue, maxScoreValue, lineItem.getMaxScore());
         if (policy != null && attempt > 1) {
             if (policy.capsReassessments() && score.getPercentage() != null
@@ -1144,7 +1153,7 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
                 .filter(comment -> comment != null && !comment.isBlank())
                 .collect(Collectors.joining("\n\n"));
 
-        saveLineItemScore(
+        CourseAssessmentLineItemScore saved = saveLineItemScore(
                 lineItem,
                 enrollmentUuid,
                 score,
@@ -1154,8 +1163,53 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
                 latest.getGradedByUuid(),
                 evaluations.stream().flatMap(evaluation -> revisionCriteria(evaluation).stream()).toList()
         );
+        boolean gateFailed = evaluations.stream().anyMatch(evaluation -> belowCriterionMinimum(lineItem, evaluation));
+        if (!Objects.equals(saved.getCriteriaGateFailed(), gateFailed)) {
+            saved.setCriteriaGateFailed(gateFailed);
+            lineItemScoreRepository.save(saved);
+        }
         recalculateAssessmentForEnrollment(enrollmentUuid, assessment);
         recalculateCourseFinalGrade(enrollment.getCourseUuid(), enrollmentUuid);
+    }
+
+    /**
+     * The task's criterion gate: a rating whose points fall below the points of the minimum level the task sets for
+     * that criterion (its own selection, else the criterion's master minimum). Levels may run either way, so the
+     * comparison is by points.
+     */
+    private boolean belowCriterionMinimum(CourseAssessmentLineItem lineItem, CourseAssessmentLineItemRubricEvaluation evaluation) {
+        Map<UUID, Integer> minimums = new HashMap<>();
+        List<CourseAssessmentLineItemCriterion> selection = lineItemCriterionRepository.findByLineItemUuidOrderByDisplayOrderAscIdAsc(lineItem.getUuid());
+        if (selection.isEmpty()) {
+            for (RubricCriteria criterion : getRubricCriteria(evaluation.getRubricUuid())) {
+                if (criterion.getMinimumLevelOrder() != null) {
+                    minimums.put(criterion.getUuid(), criterion.getMinimumLevelOrder());
+                }
+            }
+        } else {
+            for (CourseAssessmentLineItemCriterion row : selection) {
+                if (evaluation.getRubricUuid().equals(row.getRubricUuid()) && row.getMinimumLevelOrder() != null) {
+                    minimums.put(row.getCriteriaUuid(), row.getMinimumLevelOrder());
+                }
+            }
+        }
+        if (minimums.isEmpty()) {
+            return false;
+        }
+        Map<Integer, BigDecimal> pointsByOrder = new HashMap<>();
+        for (RubricScoringLevel level : getRubricScoringLevels(evaluation.getRubricUuid())) {
+            if (level.getLevelOrder() != null && level.getPoints() != null) {
+                pointsByOrder.put(level.getLevelOrder(), level.getPoints());
+            }
+        }
+        for (CourseAssessmentLineItemRubricEvaluationRow row : rubricEvaluationRowRepository.findByEvaluationUuid(evaluation.getUuid())) {
+            Integer minimum = minimums.get(row.getCriteriaUuid());
+            BigDecimal floor = minimum == null ? null : pointsByOrder.get(minimum);
+            if (floor != null && row.getPoints() != null && row.getPoints().compareTo(floor) < 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The evaluation's per-criterion picks, in the rubric's criterion order, for the grade revision. */
@@ -1643,27 +1697,33 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
                 .collect(Collectors.toMap(CourseAssessmentLineItemScore::getLineItemUuid, Function.identity()));
 
         CourseAssessmentPolicies.Effective policy = assessmentPolicies.effective(assessment.getCourseUuid());
-        List<ScoredLineItem> scoredLineItems = lineItems.stream()
-                .map(lineItem -> {
-                    CourseAssessmentLineItemScore lineItemScore = scoresByLineItemUuid.get(lineItem.getUuid());
-                    if (lineItemScore == null) {
-                        return null;
-                    }
-                    // Under the zero_task rule a must-pass task below its pass mark counts as nothing in its component.
-                    if (policy.mandatoryTaskFailure() == MandatoryTaskFailure.ZERO_TASK && belowPassMark(policy, lineItem, lineItemScore)) {
-                        CourseAssessmentLineItemScore zero = new CourseAssessmentLineItemScore();
-                        zero.setLineItemUuid(lineItemScore.getLineItemUuid());
-                        zero.setEnrollmentUuid(lineItemScore.getEnrollmentUuid());
-                        zero.setScore(BigDecimal.ZERO);
-                        zero.setMaxScore(lineItemScore.getMaxScore());
-                        zero.setPercentage(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
-                        zero.setGradedAt(lineItemScore.getGradedAt());
-                        return new ScoredLineItem(lineItem, zero);
-                    }
-                    return new ScoredLineItem(lineItem, lineItemScore);
-                })
-                .filter(Objects::nonNull)
-                .toList();
+        MissingWorkRule missingRule = policy.missingWorkFor(assessment);
+        OptionalWorkRule optionalRule = policy.optionalWorkFor(assessment);
+        List<ScoredLineItem> scoredLineItems = new ArrayList<>();
+        for (CourseAssessmentLineItem lineItem : lineItems) {
+            // Formative tasks are practice: no part in the component.
+            if (lineItem.isFormativeTask()) {
+                continue;
+            }
+            CourseAssessmentLineItemScore lineItemScore = scoresByLineItemUuid.get(lineItem.getUuid());
+            if (lineItemScore == null) {
+                // No score yet: a required task holds the component (nothing counted) or counts as zero; an optional
+                // task is left out or counts as zero, by the component's rule, else the policy's.
+                boolean zero = lineItem.isRequiredTask()
+                        ? missingRule == MissingWorkRule.SCORE_ZERO && !Boolean.TRUE.equals(lineItem.getMandatoryPass())
+                        : optionalRule == OptionalWorkRule.SCORE_ZERO;
+                if (zero) {
+                    scoredLineItems.add(new ScoredLineItem(lineItem, zeroScore(lineItem, null)));
+                }
+                continue;
+            }
+            // Under the zero_task rule a must-pass task below its pass mark counts as nothing in its component; so does
+            // a task whose rating fell below a criterion minimum when the policy zeroes such tasks.
+            boolean zeroed = (policy.mandatoryTaskFailure() == MandatoryTaskFailure.ZERO_TASK && belowPassMark(policy, lineItem, lineItemScore))
+                    || (policy.mandatoryCriterionFailure() == MandatoryTaskFailure.ZERO_TASK
+                    && Boolean.TRUE.equals(lineItemScore.getCriteriaGateFailed()) && !Boolean.TRUE.equals(lineItem.getMandatoryPass()));
+            scoredLineItems.add(new ScoredLineItem(lineItem, zeroed ? zeroScore(lineItem, lineItemScore) : lineItemScore));
+        }
 
         if (scoredLineItems.isEmpty()) {
             courseAssessmentScoreRepository.deleteByEnrollmentUuidAndAssessmentUuid(enrollmentUuid, assessment.getUuid());
@@ -1738,6 +1798,20 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         return finalGrade;
     }
 
+    /** A zero in place of a score: the task's maximum (or the score's), nothing earned. */
+    private static CourseAssessmentLineItemScore zeroScore(CourseAssessmentLineItem lineItem, CourseAssessmentLineItemScore from) {
+        CourseAssessmentLineItemScore zero = new CourseAssessmentLineItemScore();
+        zero.setLineItemUuid(lineItem.getUuid());
+        zero.setEnrollmentUuid(from == null ? null : from.getEnrollmentUuid());
+        zero.setScore(BigDecimal.ZERO);
+        BigDecimal max = from != null && from.getMaxScore() != null ? from.getMaxScore()
+                : lineItem.getMaxScore() != null && lineItem.getMaxScore().signum() > 0 ? lineItem.getMaxScore() : ONE_HUNDRED;
+        zero.setMaxScore(max);
+        zero.setPercentage(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
+        zero.setGradedAt(from == null ? null : from.getGradedAt());
+        return zero;
+    }
+
     private AggregationResult aggregateAssessmentScore(
             CourseAssessment assessment,
             List<ScoredLineItem> scoredLineItems
@@ -1749,7 +1823,32 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         return switch (aggregationStrategy) {
             case POINTS_SUM -> aggregatePointsSum(scoredLineItems);
             case WEIGHTED_AVERAGE -> aggregateWeightedAverage(scoredLineItems);
+            case EQUAL -> aggregateEqual(scoredLineItems);
         };
+    }
+
+    /** Every task counts the same: the mean of the percentages. */
+    private AggregationResult aggregateEqual(List<ScoredLineItem> scoredLineItems) {
+        BigDecimal total = BigDecimal.ZERO;
+        int count = 0;
+        for (ScoredLineItem scoredLineItem : scoredLineItems) {
+            if (scoredLineItem.score().getPercentage() == null) {
+                continue;
+            }
+            total = total.add(scoredLineItem.score().getPercentage());
+            count++;
+        }
+        if (count == 0) {
+            throw new IllegalStateException("Cannot aggregate equally without a graded line item");
+        }
+        BigDecimal percentage = total.divide(BigDecimal.valueOf(count), DIVISION_SCALE, RoundingMode.HALF_UP).setScale(2, RoundingMode.HALF_UP);
+        LocalDateTime latestGradedAt = scoredLineItems.stream()
+                .map(ScoredLineItem::score)
+                .map(CourseAssessmentLineItemScore::getGradedAt)
+                .filter(Objects::nonNull)
+                .max(LocalDateTime::compareTo)
+                .orElse(null);
+        return new AggregationResult(percentage, ONE_HUNDRED, percentage, latestGradedAt);
     }
 
     private AggregationResult aggregatePointsSum(List<ScoredLineItem> scoredLineItems) {
@@ -1850,6 +1949,27 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         if (lineItem.getMandatoryPass() == null) {
             lineItem.setMandatoryPass(Boolean.FALSE);
         }
+        if (lineItem.getFormative() == null) {
+            lineItem.setFormative(Boolean.FALSE);
+        }
+        if (lineItem.getRequired() == null) {
+            lineItem.setRequired(Boolean.TRUE);
+        }
+        if (lineItem.getFinalAssessment() == null) {
+            lineItem.setFinalAssessment(Boolean.FALSE);
+        }
+        if (lineItem.getAllowReassessment() == null) {
+            lineItem.setAllowReassessment(Boolean.TRUE);
+        }
+        if (lineItem.getAcademicOnly() == null) {
+            lineItem.setAcademicOnly(Boolean.FALSE);
+        }
+        if (lineItem.getCumulative() == null) {
+            lineItem.setCumulative(Boolean.FALSE);
+        }
+        if (lineItem.getDeliveryContext() == null) {
+            lineItem.setDeliveryContext(TaskDeliveryContext.INDEPENDENT);
+        }
         if (lineItem.getDisplayOrder() == null && lineItem.getCourseAssessmentUuid() != null) {
             lineItem.setDisplayOrder(nextDisplayOrder(lineItem.getCourseAssessmentUuid()));
         }
@@ -1886,6 +2006,17 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         to.setDueAt(from.getDueAt());
         to.setPassMarkPercentage(from.getPassMarkPercentage());
         to.setMandatoryPass(from.getMandatoryPass());
+        to.setFormative(from.getFormative());
+        to.setRequired(from.getRequired());
+        to.setFinalAssessment(from.getFinalAssessment());
+        to.setAllowReassessment(from.getAllowReassessment());
+        to.setAcademicOnly(from.getAcademicOnly());
+        to.setAcademicOnlyReason(from.getAcademicOnlyReason());
+        to.setCumulative(from.getCumulative());
+        to.setCumulativeReason(from.getCumulativeReason());
+        to.setCumulativeOutcomeUuids(from.getCumulativeOutcomeUuids() == null ? new ArrayList<>() : new ArrayList<>(from.getCumulativeOutcomeUuids()));
+        to.setDeliveryContext(from.getDeliveryContext());
+        to.setExpectedMinutes(from.getExpectedMinutes());
         to.setSourceLineItemUuid(from.getSourceLineItemUuid());
     }
 
@@ -1930,6 +2061,43 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         if (dto.dueAt() != null) {
             lineItem.setDueAt(dto.dueAt());
         }
+        if (dto.formative() != null) {
+            lineItem.setFormative(dto.formative());
+        }
+        if (dto.required() != null) {
+            lineItem.setRequired(dto.required());
+        }
+        if (dto.finalAssessment() != null) {
+            lineItem.setFinalAssessment(dto.finalAssessment());
+        }
+        if (dto.allowReassessment() != null) {
+            lineItem.setAllowReassessment(dto.allowReassessment());
+        }
+        if (dto.academicOnly() != null) {
+            lineItem.setAcademicOnly(dto.academicOnly());
+            lineItem.setAcademicOnlyReason(dto.academicOnly() ? dto.academicOnlyReason() : null);
+        } else if (dto.academicOnlyReason() != null) {
+            lineItem.setAcademicOnlyReason(dto.academicOnlyReason());
+        }
+        if (dto.cumulative() != null) {
+            lineItem.setCumulative(dto.cumulative());
+            if (!dto.cumulative()) {
+                lineItem.setCumulativeReason(null);
+                lineItem.setCumulativeOutcomeUuids(new ArrayList<>());
+            }
+        }
+        if (dto.cumulativeReason() != null) {
+            lineItem.setCumulativeReason(dto.cumulativeReason());
+        }
+        if (dto.cumulativeOutcomeUuids() != null) {
+            lineItem.setCumulativeOutcomeUuids(new ArrayList<>(dto.cumulativeOutcomeUuids()));
+        }
+        if (dto.deliveryContext() != null) {
+            lineItem.setDeliveryContext(dto.deliveryContext());
+        }
+        if (dto.expectedMinutes() != null) {
+            lineItem.setExpectedMinutes(dto.expectedMinutes());
+        }
     }
 
     private void validateLineItem(
@@ -1950,10 +2118,26 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         if (lineItem.getDisplayOrder() == null || lineItem.getDisplayOrder() <= 0) {
             throw new IllegalArgumentException("Display order must be a positive integer");
         }
-        if (Boolean.TRUE.equals(usesWeightedLineItems(assessment))) {
+        if (Boolean.TRUE.equals(usesWeightedLineItems(assessment)) && !lineItem.isFormativeTask()) {
             if (lineItem.getWeightPercentage() == null || lineItem.getWeightPercentage().compareTo(BigDecimal.ZERO) <= 0) {
                 throw new IllegalArgumentException("Weighted assessment components require a positive line item weight percentage");
             }
+        }
+        // The studio's classification rules: a formative task carries no weight and cannot be a must-pass task; a
+        // must-pass task is required; academic-only and cumulative tasks need a reason.
+        if (lineItem.isFormativeTask() && Boolean.TRUE.equals(lineItem.getMandatoryPass())) {
+            throw new IllegalArgumentException("A formative task is practice only; it cannot be a must-pass task");
+        }
+        if (Boolean.TRUE.equals(lineItem.getMandatoryPass()) && !lineItem.isRequiredTask()) {
+            throw new IllegalArgumentException("A must-pass task is required to complete the course; it cannot be optional");
+        }
+        if (Boolean.TRUE.equals(lineItem.getAcademicOnly())
+                && (lineItem.getAcademicOnlyReason() == null || lineItem.getAcademicOnlyReason().isBlank())) {
+            throw new IllegalArgumentException("An academic-only task needs a reason why it gives no competency evidence");
+        }
+        if (Boolean.TRUE.equals(lineItem.getCumulative())
+                && (lineItem.getCumulativeReason() == null || lineItem.getCumulativeReason().isBlank())) {
+            throw new IllegalArgumentException("A cumulative task needs a reason and the earlier outcomes it assesses");
         }
         EffectiveRubrics.requireValid(lineItem.getRubricUuids(), assessmentRubricRepository);
 
@@ -2171,6 +2355,9 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
      */
     private void replaceLineItemEvidence(UUID courseUuid, CourseAssessment assessment, CourseAssessmentLineItem lineItem,
                                          List<CourseAssessmentLineItemEvidenceDTO> requested) {
+        if (Boolean.TRUE.equals(lineItem.getAcademicOnly()) && !requested.isEmpty()) {
+            throw new IllegalArgumentException("\"" + lineItem.getTitle() + "\" is academic only: it gives no competency evidence");
+        }
         Set<UUID> competencies = courseCompetencyUuids(courseUuid);
         Set<UUID> rubrics = new HashSet<>(EffectiveRubrics.of(assessment, lineItem));
         Set<UUID> selected = lineItemCriterionRepository.findByLineItemUuidOrderByDisplayOrderAscIdAsc(lineItem.getUuid()).stream()

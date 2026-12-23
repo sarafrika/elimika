@@ -70,7 +70,10 @@ class CourseResultServiceTest {
     void setUp() {
         when(assessmentPolicies.effective(any())).thenReturn(new CourseAssessmentPolicies.Effective(
                 null, null, apps.sarafrika.elimika.course.util.enums.MandatoryTaskFailure.BLOCK_COMPLETION, null,
-                apps.sarafrika.elimika.course.util.enums.SelectedAttempt.LATEST, new BigDecimal("100.00")));
+                apps.sarafrika.elimika.course.util.enums.SelectedAttempt.LATEST, new BigDecimal("100.00"),
+                apps.sarafrika.elimika.course.util.enums.MissingWorkRule.HOLD_INCOMPLETE,
+                apps.sarafrika.elimika.course.util.enums.OptionalWorkRule.LEAVE_OUT,
+                apps.sarafrika.elimika.course.util.enums.MandatoryTaskFailure.BLOCK_COMPLETION));
         when(competencyAttainmentService.unattainedRequired(any(), any())).thenReturn(List.of());
         enrollment = new CourseEnrollment();
         enrollment.setUuid(enrollmentUuid);

@@ -1,5 +1,8 @@
 package apps.sarafrika.elimika.course.dto;
 
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Max;
+import apps.sarafrika.elimika.course.util.enums.TaskDeliveryContext;
 import apps.sarafrika.elimika.course.util.enums.CourseAssessmentLineItemType;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -133,7 +136,43 @@ public record CourseAssessmentLineItemDTO(
         @Schema(description = "**[OPTIONAL]** Whether the learner must reach the pass mark on this task. What a failure "
                 + "does (block the course result, or count as zero) is the course policy's `mandatory_task_failure`.")
         @JsonProperty("mandatory_pass")
-        Boolean mandatoryPass
+        Boolean mandatoryPass,
+        @Schema(description = "**[OPTIONAL]** Formative: practice only, no weight in the component and no part in the grade. False when omitted.")
+        @JsonProperty("formative")
+        Boolean formative,
+        @Schema(description = "**[OPTIONAL]** Required to complete the course. True when omitted; an optional task with no score follows the optional-work rule.")
+        @JsonProperty("required")
+        Boolean required,
+        @Schema(description = "**[OPTIONAL]** Counts as final-assessment evidence for every competency it feeds. False when omitted.")
+        @JsonProperty("final_assessment")
+        Boolean finalAssessment,
+        @Schema(description = "**[OPTIONAL]** The learner may retake it. True when omitted; the component and the policy may still refuse.")
+        @JsonProperty("allow_reassessment")
+        Boolean allowReassessment,
+        @Schema(description = "**[OPTIONAL]** Academic only: gives no competency evidence (evidence rows are refused). Needs a reason.")
+        @JsonProperty("academic_only")
+        Boolean academicOnly,
+        @Size(max = 1000, message = "The academic-only reason must not exceed 1000 characters")
+        @JsonProperty("academic_only_reason")
+        String academicOnlyReason,
+        @Schema(description = "**[OPTIONAL]** Cumulative: also assesses outcomes of earlier lessons. Needs a reason and the outcomes.")
+        @JsonProperty("cumulative")
+        Boolean cumulative,
+        @Size(max = 1000, message = "The cumulative reason must not exceed 1000 characters")
+        @JsonProperty("cumulative_reason")
+        String cumulativeReason,
+        @Schema(description = "**[OPTIONAL]** Outcomes of earlier lessons a cumulative task assesses.")
+        @Size(max = 50, message = "A task can name at most 50 earlier outcomes")
+        @JsonProperty("cumulative_outcome_uuids")
+        List<UUID> cumulativeOutcomeUuids,
+        @Schema(description = "**[OPTIONAL]** independent (the learner submits in their own time) or class (happens in a planned session). Independent when omitted.")
+        @JsonProperty("delivery_context")
+        TaskDeliveryContext deliveryContext,
+        @Schema(description = "**[OPTIONAL]** Minutes the task is expected to take, 1 to 1440.")
+        @Min(value = 1, message = "Expected minutes must be at least 1")
+        @Max(value = 1440, message = "Expected minutes must be at most 1440")
+        @JsonProperty("expected_minutes")
+        Integer expectedMinutes
 ) {
 
     /** The rubric list the caller asked for: {@code rubric_uuids}, else {@code rubric_uuid} as one rubric, else empty. */

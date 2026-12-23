@@ -181,7 +181,10 @@ class CourseGradeBookServiceImplTest {
         );
         lenient().when(assessmentPolicies.effective(any())).thenReturn(new apps.sarafrika.elimika.course.internal.CourseAssessmentPolicies.Effective(
                 null, null, apps.sarafrika.elimika.course.util.enums.MandatoryTaskFailure.BLOCK_COMPLETION, null,
-                apps.sarafrika.elimika.course.util.enums.SelectedAttempt.LATEST, new BigDecimal("100.00")));
+                apps.sarafrika.elimika.course.util.enums.SelectedAttempt.LATEST, new BigDecimal("100.00"),
+                apps.sarafrika.elimika.course.util.enums.MissingWorkRule.HOLD_INCOMPLETE,
+                apps.sarafrika.elimika.course.util.enums.OptionalWorkRule.LEAVE_OUT,
+                apps.sarafrika.elimika.course.util.enums.MandatoryTaskFailure.BLOCK_COMPLETION));
     }
 
     @Test
@@ -405,7 +408,8 @@ class CourseGradeBookServiceImplTest {
                 null,
                 null,
                 null,
-                null
+                null,
+                null, null, null, null, null, null, null, null, null, null, null
         );
 
         assertThatThrownBy(() -> service.createLineItem(courseUuid, assessmentUuid, lineItemDTO))
@@ -466,7 +470,8 @@ class CourseGradeBookServiceImplTest {
                 null,
                 null,
                 null,
-                null
+                null,
+                null, null, null, null, null, null, null, null, null, null, null
         );
 
         CourseAssessmentLineItemDTO created = service.createLineItem(courseUuid, assessmentUuid, lineItemDTO);
