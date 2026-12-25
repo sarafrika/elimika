@@ -40,6 +40,7 @@ import apps.sarafrika.elimika.course.repository.LessonRepository;
 import apps.sarafrika.elimika.course.repository.QuizRepository;
 import apps.sarafrika.elimika.course.repository.QuizQuestionRepository;
 import apps.sarafrika.elimika.course.util.enums.ContentStatus;
+import apps.sarafrika.elimika.course.dto.CompetencyCriterionRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -269,6 +270,65 @@ public class CourseEvaluationService {
         if (!targetCourseUuid.equals(courseUuid) && course.getParentCourseUuid() == null) {
             coursePendingEditService.submitOrRefresh(courseUuid, targetCourseUuid);
             log.info("Master rubric added to live course {} routed to draft {} for review", courseUuid, targetCourseUuid);
+        }
+        return read(targetCourseUuid);
+    }
+
+    /**
+     * Adds a criterion to one of a competency's rubrics and links it to the competency as it is made: the
+     * studio's "each criterion becomes a rubric criterion". The rubric must be one the competency links and
+     * not frozen. On a live, approved course the change lands on its draft.
+     */
+    public CourseEvaluationDTO addCompetencyCriterion(UUID courseUuid, UUID competencyUuid, CompetencyCriterionRequest request) {
+        Course course = courseRepository.findByUuid(courseUuid)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found with UUID: " + courseUuid));
+        UUID targetCourseUuid = courseDraftService.resolveEditableCourseUuid(courseUuid);
+        CourseLearningOutcomeCompetency competency = competencyRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(targetCourseUuid).stream()
+                .filter(c -> c.getUuid().equals(competencyUuid)).findFirst()
+                .orElseThrow(() -> new ResourceNotFoundException("Competency not found in this course: " + competencyUuid));
+        UUID rubricUuid = request.rubricUuid();
+        if (rubricUuid == null) {
+            if (competency.getRubricUuids().size() != 1) {
+                throw new IllegalArgumentException(competency.getRubricUuids().isEmpty()
+                        ? "\"" + competency.getName() + "\" has no rubric yet; build one or use an existing rubric first"
+                        : "\"" + competency.getName() + "\" links several rubrics; say which one the criterion goes into");
+            }
+            rubricUuid = competency.getRubricUuids().getFirst();
+        } else if (!competency.getRubricUuids().contains(rubricUuid)) {
+            throw new IllegalArgumentException("The rubric is not one \"" + competency.getName() + "\" links");
+        }
+        AssessmentRubric rubric = rubricRepository.findByUuid(rubricUuid)
+                .orElseThrow(() -> new ResourceNotFoundException("Rubric not found with UUID: " + request.rubricUuid()));
+        rubricVersions.requireNoGradedWork(rubric.getUuid());
+        List<RubricScoringLevel> levels = levelRepository.findByRubricUuidOrderByLevelOrder(rubric.getUuid());
+        if (request.minimumLevelOrder() != null && levels.stream().noneMatch(level -> request.minimumLevelOrder().equals(level.getLevelOrder()))) {
+            throw new IllegalArgumentException("The minimum rating is not one of the rubric's levels");
+        }
+        List<RubricCriteria> existing = criteriaRepository.findByRubricUuidOrderByDisplayOrderAsc(rubric.getUuid());
+        RubricCriteria criterion = new RubricCriteria();
+        criterion.setRubricUuid(rubric.getUuid());
+        criterion.setComponentName(request.name().trim());
+        criterion.setObservableEvidence(request.observableEvidence() == null || request.observableEvidence().isBlank() ? null : request.observableEvidence().trim());
+        criterion.setWeightPercentage(request.weightPercentage() == null ? null : request.weightPercentage().setScale(2, RoundingMode.HALF_UP));
+        criterion.setMinimumLevelOrder(request.minimumLevelOrder());
+        criterion.setDisplayOrder(existing.size() + 1);
+        criterion = criteriaRepository.saveAndFlush(criterion);
+        Set<UUID> levelUuids = levels.stream().map(RubricScoringLevel::getUuid).collect(Collectors.toSet());
+        for (CompetencyCriterionRequest.Descriptor descriptor : request.descriptors() == null ? List.<CompetencyCriterionRequest.Descriptor>of() : request.descriptors()) {
+            if (descriptor.levelUuid() == null || !levelUuids.contains(descriptor.levelUuid())
+                    || descriptor.description() == null || descriptor.description().isBlank()) {
+                continue;
+            }
+            scoringRepository.save(new RubricScoring(criterion.getUuid(), descriptor.levelUuid(), descriptor.description().trim()));
+        }
+        linkRepository.save(new RubricCriterionCompetencyLink(criterion.getUuid(), competency.getUuid(),
+                (request.evidenceWeight() == null ? BigDecimal.ONE : request.evidenceWeight()).setScale(2, RoundingMode.HALF_UP),
+                Boolean.TRUE.equals(request.required()),
+                request.minimumPercentage() == null ? null : request.minimumPercentage().setScale(2, RoundingMode.HALF_UP), 1));
+        linkRepository.flush();
+        if (!targetCourseUuid.equals(courseUuid) && course.getParentCourseUuid() == null) {
+            coursePendingEditService.submitOrRefresh(courseUuid, targetCourseUuid);
+            log.info("Criterion added to live course {} routed to draft {} for review", courseUuid, targetCourseUuid);
         }
         return read(targetCourseUuid);
     }

@@ -54,6 +54,21 @@ public class RubricVersions {
         }
     }
 
+    /**
+     * Refuses adding to a rubric that learners have already been marked against. A published course that
+     * merely links the rubric does not stop a criterion being added: nothing marked changes, and a task that
+     * marks on every criterion shows the addition in the preview.
+     */
+    @Transactional(readOnly = true)
+    public void requireNoGradedWork(UUID rubricUuid) {
+        if (evaluationRepository.existsByRubricUuid(rubricUuid)) {
+            AssessmentRubric rubric = rubricRepository.findByUuid(rubricUuid).orElse(null);
+            String name = rubric == null ? rubricUuid.toString() : "'" + rubric.getTitle() + "' v" + versionOf(rubric);
+            throw new IllegalStateException("Rubric " + name + " is in use (learners have been marked against it) and cannot gain "
+                    + "a criterion; create a new version and upgrade the course to it");
+        }
+    }
+
     /** The latest version of the rubric's family, which may be the rubric itself. */
     @Transactional(readOnly = true)
     public AssessmentRubric latestOf(AssessmentRubric rubric) {

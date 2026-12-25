@@ -69,6 +69,7 @@ import apps.sarafrika.elimika.course.dto.MasterRubricRequest;
 import apps.sarafrika.elimika.course.model.Quiz;
 import apps.sarafrika.elimika.course.model.QuizQuestion;
 import apps.sarafrika.elimika.course.util.enums.QuestionType;
+import apps.sarafrika.elimika.course.dto.CompetencyCriterionRequest;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -298,6 +299,59 @@ class CourseEvaluationIntegrationTest {
             assertThat(q.totalPoints()).isEqualByComparingTo("2.00");
             assertThat(q.tasks()).singleElement().satisfies(t -> assertThat(t.title()).isEqualTo("Quiz task"));
         });
+    }
+
+    @Test
+    @DisplayName("a criterion added from a competency lands in its rubric with its descriptors and is linked as evidence")
+    void criterionFromCompetency() {
+        Setup s = setup();
+        CourseLearningOutcome outcome = outcome(s, "Play with a steady pulse");
+        CourseLearningOutcomeCompetency pulse = competency(outcome, "Pulse control", "75.00", 1, false);
+        // No rubric yet: build one from the step, then the criterion goes into it without naming it.
+        assertThatThrownBy(() -> evaluation.addCompetencyCriterion(s.course().getUuid(), pulse.getUuid(),
+                new CompetencyCriterionRequest(null, "Beat consistency", null, null, null, null, null, null, null)))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("no rubric yet");
+        CourseEvaluationDTO built = evaluation.createMasterRubric(s.course().getUuid(),
+                new MasterRubricRequest("Pulse control rubric", null, List.of(pulse.getUuid()), null));
+        CourseEvaluationDTO.Rubric rubric = built.rubrics().stream().filter(r -> r.title().equals("Pulse control rubric")).findFirst().orElseThrow();
+        UUID developing = rubric.levels().get(2).uuid();
+
+        CourseEvaluationDTO read = evaluation.addCompetencyCriterion(s.course().getUuid(), pulse.getUuid(), new CompetencyCriterionRequest(
+                null, "Beat consistency", "Keeps a steady beat through the piece", new BigDecimal("60"), 3,
+                List.of(new CompetencyCriterionRequest.Descriptor(developing, "Keeps the beat with occasional drift")),
+                new BigDecimal("2"), true, new BigDecimal("80")));
+        CourseEvaluationDTO.Rubric after = read.rubrics().stream().filter(r -> r.uuid().equals(rubric.uuid())).findFirst().orElseThrow();
+        assertThat(after.criteria()).singleElement().satisfies(c -> {
+            assertThat(c.name()).isEqualTo("Beat consistency");
+            assertThat(c.observableEvidence()).isEqualTo("Keeps a steady beat through the piece");
+            assertThat(c.weightPercentage()).isEqualByComparingTo("60.00");
+            assertThat(c.minimumLevelOrder()).isEqualTo(3);
+            assertThat(c.descriptors()).singleElement().satisfies(d -> assertThat(d.description()).isEqualTo("Keeps the beat with occasional drift"));
+            assertThat(c.links()).singleElement().satisfies(l -> {
+                assertThat(l.competencyName()).isEqualTo("Pulse control");
+                assertThat(l.evidenceWeight()).isEqualByComparingTo("2.00");
+                assertThat(l.required()).isTrue();
+                assertThat(l.minimumPercentage()).isEqualByComparingTo("80.00");
+            });
+        });
+        // A second criterion follows in order; a minimum outside the scale and a stranger rubric are refused.
+        evaluation.addCompetencyCriterion(s.course().getUuid(), pulse.getUuid(),
+                new CompetencyCriterionRequest(rubric.uuid(), "Tempo stability", null, new BigDecimal("40"), null, null, null, null, null));
+        assertThat(evaluation.read(s.course().getUuid()).rubrics().stream().filter(r -> r.uuid().equals(rubric.uuid())).findFirst().orElseThrow()
+                .criteria()).extracting(CourseEvaluationDTO.Criterion::displayOrder).containsExactly(1, 2);
+        assertThatThrownBy(() -> evaluation.addCompetencyCriterion(s.course().getUuid(), pulse.getUuid(),
+                new CompetencyCriterionRequest(rubric.uuid(), "Too high", null, null, 9, null, null, null, null)))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("not one of the rubric's levels");
+        assertThatThrownBy(() -> evaluation.addCompetencyCriterion(s.course().getUuid(), pulse.getUuid(),
+                new CompetencyCriterionRequest(s.presentation().uuid(), "Stray", null, null, null, null, null, null, null)))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("not one");
+        // Once learners have been marked against Technique, no criterion can be added to it.
+        grade(s, s.item(), 5, 3, 5, 4, 2);
+        pulse.setRubricUuids(List.of(rubric.uuid(), s.technique().uuid()));
+        competencyRepository.saveAndFlush(pulse);
+        assertThatThrownBy(() -> evaluation.addCompetencyCriterion(s.course().getUuid(), pulse.getUuid(),
+                new CompetencyCriterionRequest(s.technique().uuid(), "Late", null, null, null, null, null, null, null)))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("in use");
     }
 
     @Test
