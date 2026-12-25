@@ -32,8 +32,8 @@ import jakarta.validation.constraints.Size;
 public record ContentModerationDecisionRequest(
 
         @Schema(
-                description = "The decision to apply.",
-                allowableValues = {"approved", "rejected", "revoked"},
+                description = "The decision to apply. changes_requested sends a course in review back to its creator as a draft (courses only).",
+                allowableValues = {"approved", "changes_requested", "rejected", "revoked"},
                 requiredMode = Schema.RequiredMode.REQUIRED
         )
         @JsonProperty("action")

@@ -23,7 +23,7 @@ public record AdminDomainAssignmentRequestDTO(
     @Schema(
         description = "Domain name to assign to the user",
         example = "admin",
-        allowableValues = {"admin", "organisation_user"}
+        allowableValues = {"admin", "organisation_user", "moderator"}
     )
     @NotBlank(message = "Domain name is required")
     @JsonProperty("domain_name")

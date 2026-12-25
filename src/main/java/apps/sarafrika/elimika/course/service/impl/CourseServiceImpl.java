@@ -236,7 +236,7 @@ public class CourseServiceImpl implements CourseService {
         if (!shadowDraft && !unpublished) {
             return true;
         }
-        if (domainSecurityService.isPlatformAdmin()
+        if (domainSecurityService.isContentModerator()
                 || domainSecurityService.isCourseCreatorWithUuid(course.getCourseCreatorUuid())) {
             return true;
         }
@@ -520,7 +520,7 @@ public class CourseServiceImpl implements CourseService {
     }
 
     private CourseCaller currentCourseCaller() {
-        if (domainSecurityService.isPlatformAdmin()) {
+        if (domainSecurityService.isContentModerator()) {
             return new CourseCaller(true, null, Set.of());
         }
         return new CourseCaller(false, domainSecurityService.getCurrentCourseCreatorUuid(), relatedCourseUuids());
@@ -559,7 +559,7 @@ public class CourseServiceImpl implements CourseService {
      * The caller's visibility scope for course listings, or null (unrestricted) for a platform admin.
      */
     private Specification<Course> callerVisibility() {
-        if (domainSecurityService.isPlatformAdmin()) {
+        if (domainSecurityService.isContentModerator()) {
             return null;
         }
         return courseSpecificationBuilder.visibleTo(
