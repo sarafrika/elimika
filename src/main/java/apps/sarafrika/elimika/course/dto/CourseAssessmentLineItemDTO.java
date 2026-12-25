@@ -3,6 +3,7 @@ package apps.sarafrika.elimika.course.dto;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Max;
 import apps.sarafrika.elimika.course.util.enums.TaskDeliveryContext;
+import apps.sarafrika.elimika.course.util.enums.TaskSubmissionType;
 import apps.sarafrika.elimika.course.util.enums.CourseAssessmentLineItemType;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -172,7 +173,18 @@ public record CourseAssessmentLineItemDTO(
         @Min(value = 1, message = "Expected minutes must be at least 1")
         @Max(value = 1440, message = "Expected minutes must be at most 1440")
         @JsonProperty("expected_minutes")
-        Integer expectedMinutes
+        Integer expectedMinutes,
+        @Schema(description = "**[OPTIONAL]** Instructions for the learner (HTML).")
+        @Size(max = 20000, message = "Instructions must be at most 20000 characters")
+        @JsonProperty("instructions")
+        String instructions,
+        @Schema(description = "**[OPTIONAL]** How the work arrives: audio, video, file, observation or quiz.")
+        @JsonProperty("submission_type")
+        TaskSubmissionType submissionType,
+        @Schema(description = "**[OPTIONAL]** Resources the learner needs.")
+        @Size(max = 2000, message = "Resources must be at most 2000 characters")
+        @JsonProperty("resources")
+        String resources
 ) {
 
     /** The rubric list the caller asked for: {@code rubric_uuids}, else {@code rubric_uuid} as one rubric, else empty. */

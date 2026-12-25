@@ -223,6 +223,11 @@ class TaskCriteriaGradingIntegrationTest {
         lesson.setActive(true);
         lesson = lessonRepository.saveAndFlush(lesson);
 
+        // Only a per-lesson component keeps one cell per lesson; any other component may hold several tasks of a lesson.
+        CourseAssessment perLesson = courseAssessmentRepository.findByUuid(s.assessment().getUuid()).orElseThrow();
+        perLesson.setPerLesson(true);
+        courseAssessmentRepository.saveAndFlush(perLesson);
+
         CourseAssessmentLineItem holder = new CourseAssessmentLineItem();
         holder.setCourseAssessmentUuid(s.assessment().getUuid());
         holder.setTitle("Sight-reading");

@@ -64,7 +64,10 @@ public class CourseAssessmentLineItemFactory {
                 entity.getCumulativeReason(),
                 entity.getCumulativeOutcomeUuids() == null ? List.of() : List.copyOf(entity.getCumulativeOutcomeUuids()),
                 entity.getDeliveryContext(),
-                entity.getExpectedMinutes()
+                entity.getExpectedMinutes(),
+                entity.getInstructions(),
+                entity.getSubmissionType(),
+                entity.getResources()
         );
     }
 
@@ -102,6 +105,9 @@ public class CourseAssessmentLineItemFactory {
         entity.setCumulativeOutcomeUuids(dto.cumulativeOutcomeUuids() == null ? new ArrayList<>() : new ArrayList<>(dto.cumulativeOutcomeUuids()));
         entity.setDeliveryContext(dto.deliveryContext() == null ? TaskDeliveryContext.INDEPENDENT : dto.deliveryContext());
         entity.setExpectedMinutes(dto.expectedMinutes());
+        entity.setInstructions(dto.instructions());
+        entity.setSubmissionType(dto.submissionType());
+        entity.setResources(dto.resources());
         entity.setCreatedDate(dto.createdDate());
         entity.setCreatedBy(dto.createdBy());
         entity.setLastModifiedDate(dto.updatedDate());

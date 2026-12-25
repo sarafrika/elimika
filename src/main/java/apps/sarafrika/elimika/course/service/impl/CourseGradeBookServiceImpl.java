@@ -953,7 +953,7 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
     /** The lesson's attendance cell; created on first use only while the component has no cells planned yet. */
     private CourseAssessmentLineItem resolveLessonAttendanceCell(CourseAssessment assessment, Lesson lesson) {
         Optional<CourseAssessmentLineItem> cell = lineItemRepository.findByCourseAssessmentUuidAndLessonUuid(
-                assessment.getUuid(), lesson.getUuid());
+                assessment.getUuid(), lesson.getUuid()).stream().findFirst();
         if (cell.isPresent()) {
             return Boolean.FALSE.equals(cell.get().getActive()) ? null : cell.get();
         }
@@ -2138,6 +2138,9 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         to.setCumulativeOutcomeUuids(from.getCumulativeOutcomeUuids() == null ? new ArrayList<>() : new ArrayList<>(from.getCumulativeOutcomeUuids()));
         to.setDeliveryContext(from.getDeliveryContext());
         to.setExpectedMinutes(from.getExpectedMinutes());
+        to.setInstructions(from.getInstructions());
+        to.setSubmissionType(from.getSubmissionType());
+        to.setResources(from.getResources());
         to.setSourceLineItemUuid(from.getSourceLineItemUuid());
     }
 
@@ -2219,6 +2222,15 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         if (dto.expectedMinutes() != null) {
             lineItem.setExpectedMinutes(dto.expectedMinutes());
         }
+        if (dto.instructions() != null) {
+            lineItem.setInstructions(dto.instructions());
+        }
+        if (dto.submissionType() != null) {
+            lineItem.setSubmissionType(dto.submissionType());
+        }
+        if (dto.resources() != null) {
+            lineItem.setResources(dto.resources());
+        }
     }
 
     private void validateLineItem(
@@ -2294,14 +2306,18 @@ public class CourseGradeBookServiceImpl implements CourseGradeBookService {
         }
     }
 
-    /** A lesson cell belongs to a lesson of this course, is unique per component, and links only that lesson's work. */
+    /**
+     * A task's lesson belongs to this course and the task links only that lesson's work. A per-lesson component
+     * grades each lesson through one cell; any other component may hold several tasks of the same lesson.
+     */
     private void validateLessonCell(CourseAssessment assessment, UUID courseUuid, CourseAssessmentLineItem lineItem,
                                     UUID existingLineItemUuid) {
         Lesson lesson = lessonRepository.findByUuid(lineItem.getLessonUuid())
                 .filter(found -> Objects.equals(found.getCourseUuid(), courseUuid))
                 .orElseThrow(() -> new IllegalArgumentException("The line item's lesson must belong to the same course"));
-        lineItemRepository.findByCourseAssessmentUuidAndLessonUuid(assessment.getUuid(), lesson.getUuid())
-                .filter(existing -> !Objects.equals(existing.getUuid(), existingLineItemUuid))
+        lineItemRepository.findByCourseAssessmentUuidAndLessonUuid(assessment.getUuid(), lesson.getUuid()).stream()
+                .filter(existing -> Boolean.TRUE.equals(assessment.getPerLesson()) && !Objects.equals(existing.getUuid(), existingLineItemUuid))
+                .findFirst()
                 .ifPresent(existing -> {
                     throw new IllegalArgumentException("This component already has a cell for lesson " + lesson.getLessonNumber());
                 });

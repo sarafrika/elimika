@@ -3,6 +3,7 @@ package apps.sarafrika.elimika.course.model;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.EnumType;
 import apps.sarafrika.elimika.course.util.enums.TaskDeliveryContext;
+import apps.sarafrika.elimika.course.util.enums.TaskSubmissionType;
 import apps.sarafrika.elimika.course.util.converter.CourseAssessmentLineItemTypeConverter;
 import apps.sarafrika.elimika.course.util.enums.CourseAssessmentLineItemType;
 import apps.sarafrika.elimika.shared.model.BaseEntity;
@@ -123,6 +124,18 @@ public class CourseAssessmentLineItem extends BaseEntity {
 
     @Column(name = "expected_minutes")
     private Integer expectedMinutes;
+
+    /** Instructions for the learner (HTML). */
+    @Column(name = "instructions")
+    private String instructions;
+
+    /** How the work arrives; decides whether a backing assignment holds it. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "submission_type")
+    private TaskSubmissionType submissionType;
+
+    @Column(name = "resources")
+    private String resources;
 
     public boolean isFormativeTask() {
         return Boolean.TRUE.equals(formative);

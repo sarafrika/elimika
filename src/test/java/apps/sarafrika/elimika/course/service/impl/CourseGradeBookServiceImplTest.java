@@ -412,7 +412,7 @@ class CourseGradeBookServiceImplTest {
                 null,
                 null,
                 null, null, null, null, null, null, null, null, null, null, null
-        );
+        , null, null, null);
 
         assertThatThrownBy(() -> service.createLineItem(courseUuid, assessmentUuid, lineItemDTO))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -474,7 +474,7 @@ class CourseGradeBookServiceImplTest {
                 null,
                 null,
                 null, null, null, null, null, null, null, null, null, null, null
-        );
+        , null, null, null);
 
         CourseAssessmentLineItemDTO created = service.createLineItem(courseUuid, assessmentUuid, lineItemDTO);
 
