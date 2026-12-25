@@ -1,3 +1,10 @@
+# [2.212.0](https://github.com/sarafrika/elimika/compare/v2.211.0...v2.212.0) (2026-12-25)
+
+
+### Features
+
+* **course:** evaluation as master instruments numbered across the course ([37556e7](https://github.com/sarafrika/elimika/commit/37556e7c76e9cc66d7771a07d716e14906da41c6))
+
 # [2.211.0](https://github.com/sarafrika/elimika/compare/v2.210.0...v2.211.0) (2026-12-25)
 
 
