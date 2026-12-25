@@ -1,3 +1,10 @@
+# [2.211.0](https://github.com/sarafrika/elimika/compare/v2.210.0...v2.211.0) (2026-12-25)
+
+
+### Features
+
+* **course:** assessment tasks as the studio builds them ([4a23ed2](https://github.com/sarafrika/elimika/commit/4a23ed2030ca426b83b71389fab7480ca3d716f2))
+
 # [2.210.0](https://github.com/sarafrika/elimika/compare/v2.209.0...v2.210.0) (2026-12-23)
 
 
