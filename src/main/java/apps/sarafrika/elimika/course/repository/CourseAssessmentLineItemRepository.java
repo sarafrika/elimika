@@ -28,7 +28,8 @@ public interface CourseAssessmentLineItemRepository extends JpaRepository<Course
 
     void deleteByUuid(UUID uuid);
 
-    Optional<CourseAssessmentLineItem> findByCourseAssessmentUuidAndLessonUuid(UUID courseAssessmentUuid, UUID lessonUuid);
+    /** Several tasks may share a lesson under one component; a per-lesson component keeps one cell per lesson. */
+    List<CourseAssessmentLineItem> findByCourseAssessmentUuidAndLessonUuid(UUID courseAssessmentUuid, UUID lessonUuid);
 
     List<CourseAssessmentLineItem> findByCourseAssessmentUuidInAndLessonUuidIsNotNull(Collection<UUID> courseAssessmentUuids);
 }

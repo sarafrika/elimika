@@ -118,7 +118,7 @@ public record CourseAssessmentDTO(
         @Schema(
                 description = "**[OPTIONAL]** Strategy used to aggregate gradebook line items for this assessment component.",
                 example = "weighted_average",
-                allowableValues = {"points_sum", "weighted_average"},
+                allowableValues = {"points_sum", "weighted_average", "equal"},
                 requiredMode = Schema.RequiredMode.NOT_REQUIRED
         )
         @JsonProperty("aggregation_strategy")

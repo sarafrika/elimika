@@ -91,7 +91,7 @@ public class CourseEvaluationPlanServiceImpl implements CourseEvaluationPlanServ
 
     private void applyCell(UUID courseUuid, CourseAssessment component, Lesson lesson, CourseEvaluationPlanCellRequest request) {
         Optional<CourseAssessmentLineItem> existing =
-                lineItemRepository.findByCourseAssessmentUuidAndLessonUuid(component.getUuid(), lesson.getUuid());
+                lineItemRepository.findByCourseAssessmentUuidAndLessonUuid(component.getUuid(), lesson.getUuid()).stream().findFirst();
         if (!request.enabled()) {
             // Scores may reference the cell, so "None" deactivates it rather than deleting it.
             existing.filter(cell -> !Boolean.FALSE.equals(cell.getActive()))
@@ -141,7 +141,7 @@ public class CourseEvaluationPlanServiceImpl implements CourseEvaluationPlanServ
                 null,
                 null,
                 null,
-                null, null, null, null, null, null, null, null, null, null, null
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null
         );
     }
 

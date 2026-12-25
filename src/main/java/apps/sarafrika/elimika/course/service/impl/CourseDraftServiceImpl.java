@@ -1,6 +1,7 @@
 package apps.sarafrika.elimika.course.service.impl;
 
 import apps.sarafrika.elimika.course.util.enums.TaskDeliveryContext;
+import apps.sarafrika.elimika.course.util.enums.TaskSubmissionType;
 import apps.sarafrika.elimika.course.util.enums.OptionalWorkRule;
 import apps.sarafrika.elimika.course.util.enums.MissingWorkRule;
 import apps.sarafrika.elimika.course.dto.CourseEditDiffDTO;
@@ -189,7 +190,7 @@ public class CourseDraftServiceImpl implements CourseDraftService {
      * Rows written before this field existed have no {@code schema_version} key at all; read
      * an absent key as 1.
      */
-    static final int SNAPSHOT_SCHEMA_VERSION = 12;
+    static final int SNAPSHOT_SCHEMA_VERSION = 13;
 
     // ---------------------------------------------------------------- open / find
 
@@ -1358,6 +1359,9 @@ public class CourseDraftServiceImpl implements CourseDraftService {
                     TaskDeliveryContext delivery = TaskDeliveryContext.fromValue(text(itemNode, "delivery_context"));
                     item.setDeliveryContext(delivery == null ? TaskDeliveryContext.INDEPENDENT : delivery);
                     item.setExpectedMinutes(integer(itemNode, "expected_minutes"));
+                    item.setInstructions(text(itemNode, "instructions"));
+                    item.setSubmissionType(TaskSubmissionType.fromValue(text(itemNode, "submission_type")));
+                    item.setResources(text(itemNode, "resources"));
                 }
                 item.setDisplayOrder(integer(itemNode, "display_order"));
                 item.setRubricUuids(rubricUuids(itemNode));
@@ -1804,6 +1808,9 @@ public class CourseDraftServiceImpl implements CourseDraftService {
                 }
                 inode.put("delivery_context", item.getDeliveryContext() == null ? null : item.getDeliveryContext().name());
                 inode.put("expected_minutes", item.getExpectedMinutes());
+                inode.put("instructions", item.getInstructions());
+                inode.put("submission_type", item.getSubmissionType() == null ? null : item.getSubmissionType().name());
+                inode.put("resources", item.getResources());
                 inode.put("display_order", item.getDisplayOrder());
                 ArrayNode itemRubrics = inode.putArray("rubric_uuids");
                 item.getRubricUuids().forEach(rubricUuid -> {
@@ -2504,6 +2511,20 @@ public class CourseDraftServiceImpl implements CourseDraftService {
         to.setDueAt(from.getDueAt());
         to.setPassMarkPercentage(from.getPassMarkPercentage());
         to.setMandatoryPass(from.getMandatoryPass());
+        to.setFormative(from.getFormative());
+        to.setRequired(from.getRequired());
+        to.setFinalAssessment(from.getFinalAssessment());
+        to.setAllowReassessment(from.getAllowReassessment());
+        to.setAcademicOnly(from.getAcademicOnly());
+        to.setAcademicOnlyReason(from.getAcademicOnlyReason());
+        to.setCumulative(from.getCumulative());
+        to.setCumulativeReason(from.getCumulativeReason());
+        // Cumulative outcomes are not carried: the copy's outcomes have their own ids, and no map of them exists here yet.
+        to.setDeliveryContext(from.getDeliveryContext());
+        to.setExpectedMinutes(from.getExpectedMinutes());
+        to.setInstructions(from.getInstructions());
+        to.setSubmissionType(from.getSubmissionType());
+        to.setResources(from.getResources());
     }
 
     private void copyLineItemCriteria(UUID sourceLineItemUuid, UUID targetLineItemUuid) {
