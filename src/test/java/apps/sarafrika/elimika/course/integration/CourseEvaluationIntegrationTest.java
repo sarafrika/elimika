@@ -65,6 +65,10 @@ import org.springframework.test.context.DynamicPropertySource;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import apps.sarafrika.elimika.course.dto.MasterRubricRequest;
+import apps.sarafrika.elimika.course.model.Quiz;
+import apps.sarafrika.elimika.course.model.QuizQuestion;
+import apps.sarafrika.elimika.course.util.enums.QuestionType;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -126,6 +130,8 @@ class CourseEvaluationIntegrationTest {
     @Autowired private CourseLearningOutcomeRepository outcomeRepository;
     @Autowired private CourseLearningOutcomeCompetencyRepository competencyRepository;
     @Autowired private LessonRepository lessonRepository;
+    @Autowired private apps.sarafrika.elimika.course.repository.QuizRepository quizRepository;
+    @Autowired private apps.sarafrika.elimika.course.repository.QuizQuestionRepository quizQuestionRepository;
 
     private UUID courseCreatorUuid;
     private UUID studentUuid;
@@ -181,12 +187,15 @@ class CourseEvaluationIntegrationTest {
         CourseEvaluationDTO read = evaluation.replaceLinks(s.course().getUuid(), beat, new CriterionCompetencyLinksRequest(List.of(
                 new CriterionCompetencyLinksRequest.Link(pulse.getUuid(), new BigDecimal("2"), true, new BigDecimal("80")),
                 new CriterionCompetencyLinksRequest.Link(reading.getUuid(), null, null, null))));
-        assertThat(read.rubrics()).singleElement().satisfies(rubric -> {
+        // Technique is linked by a competency; Presentation lists too because the task marks against it.
+        assertThat(read.rubrics()).extracting(CourseEvaluationDTO.Rubric::title).containsExactly("Technique", "Presentation");
+        assertThat(read.rubrics().getFirst()).satisfies(rubric -> {
             assertThat(rubric.title()).isEqualTo("Technique");
             assertThat(rubric.competencyUuids()).containsExactly(pulse.getUuid());
             assertThat(rubric.levels()).hasSize(s.technique().levels().size());
             assertThat(rubric.criteria()).hasSize(3);
-            assertThat(rubric.criteria().get(0).code()).isEqualTo("RC-01");
+            assertThat(rubric.number()).isEqualTo(1);
+            assertThat(rubric.criteria().get(0).code()).isEqualTo("EC-01");
             assertThat(rubric.criteria().get(0).links()).hasSize(2);
             assertThat(rubric.criteria().get(0).links().get(0).competencyName()).isEqualTo("Pulse control");
             assertThat(rubric.criteria().get(0).links().get(0).evidenceWeight()).isEqualByComparingTo("2.00");
@@ -214,6 +223,81 @@ class CourseEvaluationIntegrationTest {
         assertThatThrownBy(() -> evaluation.replaceLinks(s.course().getUuid(), s.presentation().criteria().get(0).getUuid(),
                 new CriterionCompetencyLinksRequest(List.of(new CriterionCompetencyLinksRequest.Link(reading.getUuid(), null, null, null)))))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("link the rubric");
+    }
+
+    @Test
+    @DisplayName("a master rubric made from the step gets the default scale, links its competencies and numbers after the others; quizzes list too")
+    void masterRubricsAndQuizzes() {
+        Setup s = setup();
+        CourseLearningOutcome outcome = outcome(s, "Play with a steady pulse");
+        CourseLearningOutcomeCompetency pulse = competency(outcome, "Pulse control", "75.00", 1, false);
+        pulse.setRubricUuids(List.of(s.technique().uuid()));
+        competencyRepository.saveAndFlush(pulse);
+
+        CourseEvaluationDTO read = evaluation.createMasterRubric(s.course().getUuid(),
+                new MasterRubricRequest("Sight-reading performance", null, List.of(pulse.getUuid()), null));
+        assertThat(read.rubrics()).hasSize(3);
+        // Competency-linked rubrics come first (Technique, then the new one), then Presentation, which only a task uses.
+        CourseEvaluationDTO.Rubric made = read.rubrics().get(1);
+        assertThat(made.number()).isEqualTo(2);
+        assertThat(read.rubrics().get(2).title()).isEqualTo("Presentation");
+        assertThat(made.title()).isEqualTo("Sight-reading performance");
+        assertThat(made.competencyUuids()).containsExactly(pulse.getUuid());
+        assertThat(made.levels()).extracting(CourseEvaluationDTO.Level::name)
+                .containsExactly("Not demonstrated", "Emerging", "Developing", "Proficient", "Advanced");
+        assertThat(made.levels().get(2).passing()).isTrue();
+        assertThat(made.criteria()).isEmpty();
+        AssessmentRubric stored = rubricRepository.findByUuid(made.uuid()).orElseThrow();
+        assertThat(stored.getCourseCreatorUuid()).isEqualTo(s.course().getCourseCreatorUuid());
+        assertThat(stored.getFamilyUuid()).isEqualTo(made.uuid());
+        // Codes run across the course: the first rubric's three criteria, then any of the next.
+        assertThat(read.criteria()).extracting(CourseEvaluationDTO.Criterion::code).containsExactly("EC-01", "EC-02", "EC-03", "EC-04", "EC-05");
+
+        assertThatThrownBy(() -> evaluation.createMasterRubric(s.course().getUuid(),
+                new MasterRubricRequest("Stray", null, List.of(UUID.randomUUID()), null)))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("one of this course's competencies");
+
+        // The task marks against Technique, so it cannot be taken out; the new one can.
+        assertThatThrownBy(() -> evaluation.removeMasterRubric(s.course().getUuid(), s.technique().uuid()))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("used by 1 task");
+        assertThat(evaluation.removeMasterRubric(s.course().getUuid(), made.uuid()).rubrics()).hasSize(2);
+        assertThat(competencyRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(s.course().getUuid()).stream()
+                .filter(c -> c.getUuid().equals(pulse.getUuid())).findFirst().orElseThrow().getRubricUuids()).containsExactly(s.technique().uuid());
+
+        // Quizzes: an instrument that needs no rubric, listed with its lesson, questions and the tasks that use it.
+        Lesson lesson = new Lesson();
+        lesson.setCourseUuid(s.course().getUuid());
+        lesson.setLessonNumber(1);
+        lesson.setTitle("Note values");
+        lesson.setStatus(ContentStatus.PUBLISHED);
+        lesson.setActive(true);
+        lesson = lessonRepository.saveAndFlush(lesson);
+        Quiz quiz = new Quiz();
+        quiz.setLessonUuid(lesson.getUuid());
+        quiz.setTitle("Note values quiz");
+        quiz.setStatus(ContentStatus.PUBLISHED);
+        quiz.setActive(true);
+        quiz = quizRepository.saveAndFlush(quiz);
+        QuizQuestion question = new QuizQuestion();
+        question.setQuizUuid(quiz.getUuid());
+        question.setQuestionText("How many beats in a whole note?");
+        question.setQuestionType(QuestionType.MULTIPLE_CHOICE);
+        question.setPoints(new BigDecimal("2.00"));
+        question.setDisplayOrder(1);
+        quizQuestionRepository.saveAndFlush(question);
+        CourseAssessmentLineItem quizTask = secondItem(s, "Quiz task");
+        quizTask.setQuizUuid(quiz.getUuid());
+        quizTask.setItemType(CourseAssessmentLineItemType.QUIZ);
+        lineItemRepository.saveAndFlush(quizTask);
+        CourseEvaluationDTO withQuiz = evaluation.read(s.course().getUuid());
+        assertThat(withQuiz.quizzes()).singleElement().satisfies(q -> {
+            assertThat(q.number()).isEqualTo(1);
+            assertThat(q.title()).isEqualTo("Note values quiz");
+            assertThat(q.lessonNumber()).isEqualTo(1);
+            assertThat(q.questions()).isEqualTo(1);
+            assertThat(q.totalPoints()).isEqualByComparingTo("2.00");
+            assertThat(q.tasks()).singleElement().satisfies(t -> assertThat(t.title()).isEqualTo("Quiz task"));
+        });
     }
 
     @Test

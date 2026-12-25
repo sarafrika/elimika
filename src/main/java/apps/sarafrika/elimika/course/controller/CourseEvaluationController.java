@@ -8,6 +8,8 @@ import apps.sarafrika.elimika.shared.dto.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import apps.sarafrika.elimika.course.dto.MasterRubricRequest;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -55,6 +57,26 @@ public class CourseEvaluationController {
                                                                          @Valid @RequestBody CriterionCompetencyLinksRequest request) {
         return ResponseEntity.ok(ApiResponse.success(evaluation.replaceLinks(courseUuid, criteriaUuid, request),
                 "Criterion links updated successfully"));
+    }
+
+    @Operation(operationId = "createMasterRubric", summary = "Add a master rubric to the course",
+            description = "A draft rubric of the course's creator with its rating scale (the five-level default when none is "
+                    + "given), linked to the competencies it gives evidence for. Its criteria are then added and linked. Course "
+                    + "owner only; on a live, approved course the link lands on its draft.")
+    @PostMapping("/{courseUuid}/evaluation/rubrics")
+    @PreAuthorize("@courseSecurityService.isCourseOwner(#courseUuid)")
+    public ResponseEntity<ApiResponse<CourseEvaluationDTO>> createMasterRubric(@PathVariable UUID courseUuid,
+                                                                               @Valid @RequestBody MasterRubricRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(evaluation.createMasterRubric(courseUuid, request), "Master rubric added"));
+    }
+
+    @Operation(operationId = "removeMasterRubric", summary = "Take a master rubric out of the course",
+            description = "Unlinks the rubric from every competency of the course; the rubric itself stays in the library. "
+                    + "Refused while a task marks against it. Course owner only.")
+    @DeleteMapping("/{courseUuid}/evaluation/rubrics/{rubricUuid}")
+    @PreAuthorize("@courseSecurityService.isCourseOwner(#courseUuid)")
+    public ResponseEntity<ApiResponse<CourseEvaluationDTO>> removeMasterRubric(@PathVariable UUID courseUuid, @PathVariable UUID rubricUuid) {
+        return ResponseEntity.ok(ApiResponse.success(evaluation.removeMasterRubric(courseUuid, rubricUuid), "Master rubric removed"));
     }
 
     @Operation(operationId = "planLineItemEvidence", summary = "Plan a task's evidence from the criteria it would be marked on",
