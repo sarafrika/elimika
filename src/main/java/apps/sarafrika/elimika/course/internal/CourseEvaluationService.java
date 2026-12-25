@@ -32,6 +32,14 @@ import apps.sarafrika.elimika.course.repository.RubricScoringRepository;
 import apps.sarafrika.elimika.course.service.CourseDraftService;
 import apps.sarafrika.elimika.course.service.CoursePendingEditService;
 import apps.sarafrika.elimika.shared.exceptions.ResourceNotFoundException;
+import apps.sarafrika.elimika.course.dto.MasterRubricRequest;
+import apps.sarafrika.elimika.course.model.Lesson;
+import apps.sarafrika.elimika.course.model.Quiz;
+import apps.sarafrika.elimika.course.model.QuizQuestion;
+import apps.sarafrika.elimika.course.repository.LessonRepository;
+import apps.sarafrika.elimika.course.repository.QuizRepository;
+import apps.sarafrika.elimika.course.repository.QuizQuestionRepository;
+import apps.sarafrika.elimika.course.util.enums.ContentStatus;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -81,6 +89,9 @@ public class CourseEvaluationService {
     private final RubricVersions rubricVersions;
     private final CourseDraftService courseDraftService;
     private final CoursePendingEditService coursePendingEditService;
+    private final LessonRepository lessonRepository;
+    private final QuizRepository quizRepository;
+    private final QuizQuestionRepository quizQuestionRepository;
 
     // ------------------------------------------------------------------- read
 
@@ -89,15 +100,14 @@ public class CourseEvaluationService {
         List<CourseLearningOutcomeCompetency> competencies = competencyRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(courseUuid);
         Map<UUID, CourseLearningOutcomeCompetency> competenciesByUuid = competencies.stream()
                 .collect(Collectors.toMap(CourseLearningOutcomeCompetency::getUuid, Function.identity()));
+        // The master rubrics: those the competencies link, then any a task marks against.
         Set<UUID> rubricUuids = new LinkedHashSet<>();
         competencies.forEach(competency -> rubricUuids.addAll(competency.getRubricUuids()));
-        Map<UUID, AssessmentRubric> rubrics = rubricUuids.isEmpty() ? Map.of()
-                : rubricRepository.findByUuidIn(List.copyOf(rubricUuids)).stream()
-                .collect(Collectors.toMap(AssessmentRubric::getUuid, Function.identity()));
 
-        // Tasks of the course and the criteria they mark on, by rubric.
+        // Tasks of the course and the criteria they mark on, by rubric; and the quizzes they use.
         Map<UUID, List<CourseEvaluationDTO.TaskUse>> tasksByRubric = new HashMap<>();
         Map<UUID, Set<UUID>> tasksByCriterion = new HashMap<>();
+        Map<UUID, List<CourseEvaluationDTO.TaskUse>> tasksByQuiz = new HashMap<>();
         for (CourseAssessment assessment : assessmentRepository.findByCourseUuidOrderByCreatedDateAsc(courseUuid)) {
             if (Boolean.FALSE.equals(assessment.getActive())) {
                 continue;
@@ -106,8 +116,13 @@ public class CourseEvaluationService {
                 if (Boolean.FALSE.equals(item.getActive())) {
                     continue;
                 }
+                if (item.getQuizUuid() != null) {
+                    tasksByQuiz.computeIfAbsent(item.getQuizUuid(), key -> new ArrayList<>())
+                            .add(new CourseEvaluationDTO.TaskUse(item.getUuid(), item.getTitle(), List.of()));
+                }
                 List<CourseAssessmentLineItemCriterion> selection = lineItemCriterionRepository.findByLineItemUuidOrderByDisplayOrderAscIdAsc(item.getUuid());
                 for (UUID rubricUuid : EffectiveRubrics.of(assessment, item)) {
+                    rubricUuids.add(rubricUuid);
                     List<UUID> chosen = selection.stream().filter(row -> rubricUuid.equals(row.getRubricUuid()))
                             .map(CourseAssessmentLineItemCriterion::getCriteriaUuid).toList();
                     tasksByRubric.computeIfAbsent(rubricUuid, key -> new ArrayList<>())
@@ -122,6 +137,9 @@ public class CourseEvaluationService {
             }
         }
 
+        Map<UUID, AssessmentRubric> rubrics = rubricUuids.isEmpty() ? Map.of()
+                : rubricRepository.findByUuidIn(List.copyOf(rubricUuids)).stream()
+                .collect(Collectors.toMap(AssessmentRubric::getUuid, Function.identity()));
         List<CourseEvaluationDTO.Rubric> rubricDtos = new ArrayList<>();
         List<CourseEvaluationDTO.Criterion> allCriteria = new ArrayList<>();
         for (UUID rubricUuid : rubricUuids) {
@@ -153,8 +171,9 @@ public class CourseEvaluationService {
                                     link.getEvidenceWeight(), Boolean.TRUE.equals(link.getRequired()), link.getMinimumPercentage());
                         }).toList();
                 Map<UUID, String> descriptors = cells.getOrDefault(criterion.getUuid(), Map.of());
+                // Criteria are coded across the whole course, so two rubrics never share a code.
                 CourseEvaluationDTO.Criterion dto = new CourseEvaluationDTO.Criterion(criterion.getUuid(), rubricUuid,
-                        "RC-" + String.format("%02d", index + 1), criterion.getComponentName(), criterion.getDescription(),
+                        "EC-" + String.format("%02d", allCriteria.size() + 1), criterion.getComponentName(), criterion.getDescription(),
                         criterion.getObservableEvidence(), criterion.getWeightPercentage(), criterion.getMinimumLevelOrder(),
                         criterion.getDisplayOrder(),
                         levels.stream().filter(level -> descriptors.containsKey(level.getUuid()))
@@ -164,14 +183,119 @@ public class CourseEvaluationService {
                 allCriteria.add(dto);
             }
             AssessmentRubric latest = rubricVersions.latestOf(rubric);
-            rubricDtos.add(new CourseEvaluationDTO.Rubric(rubricUuid, rubric.getTitle(), RubricVersions.versionOf(rubric),
+            rubricDtos.add(new CourseEvaluationDTO.Rubric(rubricUuid, rubricDtos.size() + 1, rubric.getTitle(), RubricVersions.versionOf(rubric),
                     latest.getUuid().equals(rubricUuid) ? null : latest.getUuid(), rubricVersions.isLocked(rubricUuid),
                     competencies.stream().filter(c -> c.getRubricUuids().contains(rubricUuid)).map(CourseLearningOutcomeCompetency::getUuid).toList(),
                     levels.stream().map(level -> new CourseEvaluationDTO.Level(level.getUuid(), level.getName(), level.getDescription(),
                             level.getPoints(), level.getLevelOrder(), level.getIsPassing())).toList(),
                     criterionDtos, weightTotal, tasksByRubric.getOrDefault(rubricUuid, List.of())));
         }
-        return new CourseEvaluationDTO(courseUuid, rubricDtos, allCriteria);
+        // Quizzes: the instruments that need no rubric, in lesson order.
+        List<CourseEvaluationDTO.Quiz> quizDtos = new ArrayList<>();
+        for (Lesson lesson : lessonRepository.findByCourseUuidOrderByLessonNumberAsc(courseUuid)) {
+            if (Boolean.FALSE.equals(lesson.getActive())) {
+                continue;
+            }
+            for (Quiz quiz : quizRepository.findByLessonUuid(lesson.getUuid())) {
+                if (Boolean.FALSE.equals(quiz.getActive())) {
+                    continue;
+                }
+                List<QuizQuestion> questions = quizQuestionRepository.findByQuizUuidOrderByDisplayOrderAsc(quiz.getUuid());
+                BigDecimal points = questions.stream().map(q -> q.getPoints() == null ? BigDecimal.ZERO : q.getPoints()).reduce(BigDecimal.ZERO, BigDecimal::add);
+                quizDtos.add(new CourseEvaluationDTO.Quiz(quiz.getUuid(), quizDtos.size() + 1, quiz.getTitle(), lesson.getUuid(),
+                        lesson.getLessonNumber(), lesson.getTitle(), questions.size(), points, tasksByQuiz.getOrDefault(quiz.getUuid(), List.of())));
+            }
+        }
+        return new CourseEvaluationDTO(courseUuid, rubricDtos, allCriteria, quizDtos);
+    }
+
+    // ------------------------------------------------------------ master rubrics
+
+    private static final List<MasterRubricRequest.Level> DEFAULT_LEVELS = List.of(
+            new MasterRubricRequest.Level("Not demonstrated", BigDecimal.ZERO, false),
+            new MasterRubricRequest.Level("Emerging", BigDecimal.ONE, false),
+            new MasterRubricRequest.Level("Developing", new BigDecimal("2"), true),
+            new MasterRubricRequest.Level("Proficient", new BigDecimal("3"), true),
+            new MasterRubricRequest.Level("Advanced", new BigDecimal("4"), true));
+
+    /**
+     * Makes a master rubric for the course: a draft rubric of the course's creator with its rating scale, linked
+     * to the competencies it gives evidence for, so it lists in the Evaluation step and its criteria can be added
+     * and linked. On a live, approved course the link lands on its draft.
+     */
+    public CourseEvaluationDTO createMasterRubric(UUID courseUuid, MasterRubricRequest request) {
+        Course course = courseRepository.findByUuid(courseUuid)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found with UUID: " + courseUuid));
+        UUID targetCourseUuid = courseDraftService.resolveEditableCourseUuid(courseUuid);
+        List<CourseLearningOutcomeCompetency> competencies = competencyRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(targetCourseUuid);
+        List<CourseLearningOutcomeCompetency> chosen = competencies.stream()
+                .filter(c -> request.competencyUuids().contains(c.getUuid())).toList();
+        if (chosen.size() != new HashSet<>(request.competencyUuids()).size()) {
+            throw new IllegalArgumentException("Every competency the rubric gives evidence for must be one of this course's competencies");
+        }
+        AssessmentRubric rubric = new AssessmentRubric();
+        rubric.setTitle(request.title().trim());
+        rubric.setDescription(request.description() == null || request.description().isBlank() ? null : request.description().trim());
+        rubric.setRubricType("performance");
+        rubric.setCourseCreatorUuid(course.getCourseCreatorUuid());
+        rubric.setStatus(ContentStatus.DRAFT);
+        rubric.setIsActive(true);
+        rubric.setIsPublic(false);
+        rubric.setUsesCustomLevels(true);
+        rubric.setTotalWeight(new BigDecimal("100.00"));
+        rubric.setWeightUnit("percentage");
+        rubric.setVersionNumber(1);
+        rubric = rubricRepository.save(rubric);
+        rubric.setFamilyUuid(rubric.getUuid());
+        rubric = rubricRepository.saveAndFlush(rubric);
+        List<MasterRubricRequest.Level> levels = request.levels() == null || request.levels().isEmpty() ? DEFAULT_LEVELS : request.levels();
+        for (int index = 0; index < levels.size(); index++) {
+            MasterRubricRequest.Level spec = levels.get(index);
+            RubricScoringLevel level = new RubricScoringLevel();
+            level.setRubricUuid(rubric.getUuid());
+            level.setName(spec.name().trim());
+            level.setPoints(spec.points() == null ? BigDecimal.valueOf(index) : spec.points());
+            level.setLevelOrder(index + 1);
+            level.setIsPassing(Boolean.TRUE.equals(spec.passing()));
+            levelRepository.save(level);
+        }
+        for (CourseLearningOutcomeCompetency competency : chosen) {
+            List<UUID> linked = new ArrayList<>(competency.getRubricUuids());
+            linked.add(rubric.getUuid());
+            competency.setRubricUuids(linked);
+            competencyRepository.save(competency);
+        }
+        competencyRepository.flush();
+        if (!targetCourseUuid.equals(courseUuid) && course.getParentCourseUuid() == null) {
+            coursePendingEditService.submitOrRefresh(courseUuid, targetCourseUuid);
+            log.info("Master rubric added to live course {} routed to draft {} for review", courseUuid, targetCourseUuid);
+        }
+        return read(targetCourseUuid);
+    }
+
+    /** Takes a master rubric out of the course by unlinking it from every competency; refused while a task marks against it. */
+    public CourseEvaluationDTO removeMasterRubric(UUID courseUuid, UUID rubricUuid) {
+        Course course = courseRepository.findByUuid(courseUuid)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found with UUID: " + courseUuid));
+        UUID targetCourseUuid = courseDraftService.resolveEditableCourseUuid(courseUuid);
+        CourseEvaluationDTO current = read(targetCourseUuid);
+        CourseEvaluationDTO.Rubric listed = current.rubrics().stream().filter(r -> r.uuid().equals(rubricUuid)).findFirst()
+                .orElseThrow(() -> new ResourceNotFoundException("Rubric " + rubricUuid + " is not one of this course's master rubrics"));
+        if (!listed.tasks().isEmpty()) {
+            throw new IllegalArgumentException("\"" + listed.title() + "\" is used by " + listed.tasks().size()
+                    + (listed.tasks().size() == 1 ? " task" : " tasks") + "; change their rubric first");
+        }
+        for (CourseLearningOutcomeCompetency competency : competencyRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(targetCourseUuid)) {
+            if (competency.getRubricUuids().contains(rubricUuid)) {
+                competency.setRubricUuids(competency.getRubricUuids().stream().filter(uuid -> !uuid.equals(rubricUuid)).collect(Collectors.toList()));
+                competencyRepository.save(competency);
+            }
+        }
+        competencyRepository.flush();
+        if (!targetCourseUuid.equals(courseUuid) && course.getParentCourseUuid() == null) {
+            coursePendingEditService.submitOrRefresh(courseUuid, targetCourseUuid);
+        }
+        return read(targetCourseUuid);
     }
 
     // ------------------------------------------------------------------ links

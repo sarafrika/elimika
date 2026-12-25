@@ -12,17 +12,21 @@ import java.util.UUID;
  * competencies link) with its scoring levels, criteria, matrix descriptors, each criterion's grading
  * weight and minimum rating, and the competencies each criterion gives evidence for.
  */
-@Schema(name = "CourseEvaluation", description = "A course's master rubrics, their criteria and the competencies each criterion evidences")
+@Schema(name = "CourseEvaluation", description = "A course's master instruments: its rubrics with their criteria and the competencies each criterion evidences, and its quizzes")
 public record CourseEvaluationDTO(
         @JsonProperty("course_uuid") UUID courseUuid,
-        @Schema(description = "Master rubrics, in competency order; a rubric linked by several competencies appears once")
+        @Schema(description = "Master rubrics, numbered in order: those the competencies link, then any a task marks against")
         @JsonProperty("rubrics") List<Rubric> rubrics,
-        @Schema(description = "Every criterion across the master rubrics, in rubric order, with its links")
-        @JsonProperty("criteria") List<Criterion> criteria
+        @Schema(description = "Every criterion across the master rubrics, in rubric order, with its links; codes are unique across the course")
+        @JsonProperty("criteria") List<Criterion> criteria,
+        @Schema(description = "The course's quizzes, the instruments that need no rubric, with the tasks that use them")
+        @JsonProperty("quizzes") List<Quiz> quizzes
 ) {
     @Schema(name = "CourseEvaluationRubric")
     public record Rubric(
             @JsonProperty("uuid") UUID uuid,
+            @Schema(description = "Rubric n, in course order")
+            @JsonProperty("number") int number,
             @JsonProperty("title") String title,
             @JsonProperty("version_number") Integer versionNumber,
             @Schema(description = "The family's latest version when this is not it")
@@ -56,7 +60,7 @@ public record CourseEvaluationDTO(
     public record Criterion(
             @JsonProperty("uuid") UUID uuid,
             @JsonProperty("rubric_uuid") UUID rubricUuid,
-            @Schema(description = "RC-nn within the rubric")
+            @Schema(description = "EC-nn, unique across the course's master rubrics")
             @JsonProperty("code") String code,
             @JsonProperty("name") String name,
             @JsonProperty("description") String description,
@@ -90,6 +94,22 @@ public record CourseEvaluationDTO(
             @JsonProperty("required") boolean required,
             @Schema(description = "Source minimum a task starts with; null inherits the competency threshold")
             @JsonProperty("minimum_percentage") BigDecimal minimumPercentage
+    ) {
+    }
+
+    @Schema(name = "CourseEvaluationQuiz")
+    public record Quiz(
+            @JsonProperty("uuid") UUID uuid,
+            @Schema(description = "Quiz n, in lesson order")
+            @JsonProperty("number") int number,
+            @JsonProperty("title") String title,
+            @JsonProperty("lesson_uuid") UUID lessonUuid,
+            @JsonProperty("lesson_number") Integer lessonNumber,
+            @JsonProperty("lesson_title") String lessonTitle,
+            @JsonProperty("questions") int questions,
+            @JsonProperty("total_points") BigDecimal totalPoints,
+            @Schema(description = "Tasks of this course marked with the quiz")
+            @JsonProperty("tasks") List<TaskUse> tasks
     ) {
     }
 
