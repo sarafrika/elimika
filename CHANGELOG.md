@@ -1,3 +1,10 @@
+# [2.213.0](https://github.com/sarafrika/elimika/compare/v2.212.0...v2.213.0) (2026-12-25)
+
+
+### Features
+
+* **course:** criteria added from a competency become rubric criteria linked as evidence ([1060412](https://github.com/sarafrika/elimika/commit/10604128c6ced18f733a3efe06ceace4f0744177))
+
 # [2.212.0](https://github.com/sarafrika/elimika/compare/v2.211.0...v2.212.0) (2026-12-25)
 
 
