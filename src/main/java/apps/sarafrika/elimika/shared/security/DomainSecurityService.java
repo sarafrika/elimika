@@ -36,6 +36,7 @@ public class DomainSecurityService {
     private static final String CACHE_COURSE_CREATOR_UUID = "security.courseCreatorUuid";
     private static final String CACHE_DOMAINS = "security.domains";
     private static final String CACHE_PLATFORM_ADMIN = "security.platformAdmin";
+    private static final String CACHE_MODERATOR = DomainSecurityService.class.getName() + ".moderator";
     private static final String CACHE_VERIFIED_INSTRUCTOR = "security.verifiedInstructor";
     private static final String CACHE_MANAGES_ORGANISATION_PREFIX = "security.managesOrganisation.";
     private static final String CACHE_ADMINISTERS_USER_PREFIX = "security.administersUser.";
@@ -98,6 +99,26 @@ public class DomainSecurityService {
                         && userLookupService.userHasGlobalDomain(currentUserUuid, UserDomain.admin);
             } catch (Exception e) {
                 log.error("Error checking platform admin status", e);
+                return false;
+            }
+        });
+    }
+
+    /**
+     * A platform admin or an appointed moderator: someone who may read any course and decide on
+     * courses submitted for review. Fails closed.
+     */
+    public boolean isContentModerator() {
+        if (isPlatformAdmin()) {
+            return true;
+        }
+        return requestScopedCache.get(CACHE_MODERATOR, () -> {
+            try {
+                UUID currentUserUuid = getCurrentUserUuid();
+                return currentUserUuid != null
+                        && userLookupService.userHasGlobalDomain(currentUserUuid, UserDomain.moderator);
+            } catch (Exception e) {
+                log.error("Error checking moderator status", e);
                 return false;
             }
         });
