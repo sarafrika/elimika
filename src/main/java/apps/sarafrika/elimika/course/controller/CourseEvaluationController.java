@@ -10,6 +10,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import apps.sarafrika.elimika.course.dto.MasterRubricRequest;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import apps.sarafrika.elimika.course.dto.CompetencyCriterionRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -68,6 +69,18 @@ public class CourseEvaluationController {
     public ResponseEntity<ApiResponse<CourseEvaluationDTO>> createMasterRubric(@PathVariable UUID courseUuid,
                                                                                @Valid @RequestBody MasterRubricRequest request) {
         return ResponseEntity.ok(ApiResponse.success(evaluation.createMasterRubric(courseUuid, request), "Master rubric added"));
+    }
+
+    @Operation(operationId = "addCompetencyCriterion", summary = "Add a criterion to a competency's rubric",
+            description = "The studio's Competencies step: a new criterion in one of the rubrics the competency links (the only one "
+                    + "when `rubric_uuid` is omitted), with its observable evidence, ratings' descriptors, grading weight and minimum, "
+                    + "linked to the competency as evidence with the given weight, required flag and source minimum. Refused on a "
+                    + "frozen rubric. Course owner only; on a live, approved course the change lands on its draft.")
+    @PostMapping("/{courseUuid}/competencies/{competencyUuid}/criteria")
+    @PreAuthorize("@courseSecurityService.isCourseOwner(#courseUuid)")
+    public ResponseEntity<ApiResponse<CourseEvaluationDTO>> addCompetencyCriterion(@PathVariable UUID courseUuid, @PathVariable UUID competencyUuid,
+                                                                                    @Valid @RequestBody CompetencyCriterionRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(evaluation.addCompetencyCriterion(courseUuid, competencyUuid, request), "Criterion added"));
     }
 
     @Operation(operationId = "removeMasterRubric", summary = "Take a master rubric out of the course",
