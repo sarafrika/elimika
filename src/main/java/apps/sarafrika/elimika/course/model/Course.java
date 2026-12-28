@@ -98,6 +98,30 @@ public class Course extends BaseEntity {
     @Column(name = "banner_url")
     private String bannerUrl;
 
+    @Column(name = "course_type")
+    @Convert(converter = apps.sarafrika.elimika.course.util.converter.CourseTypeConverter.class)
+    @Filterable
+    private apps.sarafrika.elimika.course.util.enums.CourseType courseType;
+
+    @Column(name = "target_audience")
+    private String targetAudience;
+
+    @Column(name = "instructor_requirements")
+    private String instructorRequirements;
+
+    @Column(name = "certification")
+    private String certification;
+
+    @Column(name = "governing_body")
+    private String governingBody;
+
+    @Column(name = "visibility")
+    @Convert(converter = apps.sarafrika.elimika.course.util.converter.CourseVisibilityConverter.class)
+    private apps.sarafrika.elimika.course.util.enums.CourseVisibility visibility;
+
+    @Column(name = "licensing_terms")
+    private String licensingTerms;
+
     @Column(name = "status")
     @Convert(converter = ContentStatusConverter.class)
     @Filterable

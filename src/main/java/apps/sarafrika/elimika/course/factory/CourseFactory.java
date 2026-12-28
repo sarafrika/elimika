@@ -81,6 +81,13 @@ public class CourseFactory {
                 FileUrlResolver.publicUrl(course.getThumbnailUrl()),
                 FileUrlResolver.publicUrl(course.getIntroVideoUrl()),
                 FileUrlResolver.publicUrl(course.getBannerUrl()),
+                course.getCourseType(),
+                course.getTargetAudience(),
+                course.getInstructorRequirements(),
+                course.getCertification(),
+                course.getGoverningBody(),
+                course.getVisibility(),
+                course.getLicensingTerms(),
                 course.getStatus(),
                 course.getActive(),
                 course.getAdminApproved(),
@@ -127,6 +134,13 @@ public class CourseFactory {
         course.setThumbnailUrl(FileUrlResolver.toStorableValue(dto.thumbnailUrl()));
         course.setIntroVideoUrl(FileUrlResolver.toStorableValue(dto.introVideoUrl()));
         course.setBannerUrl(FileUrlResolver.toStorableValue(dto.bannerUrl()));
+        course.setCourseType(dto.courseType());
+        course.setTargetAudience(blankToNull(dto.targetAudience()));
+        course.setInstructorRequirements(blankToNull(dto.instructorRequirements()));
+        course.setCertification(blankToNull(dto.certification()));
+        course.setGoverningBody(blankToNull(dto.governingBody()));
+        course.setVisibility(dto.visibility());
+        course.setLicensingTerms(blankToNull(dto.licensingTerms()));
         course.setStatus(dto.status());
         course.setActive(dto.active());
         course.setAdminApproved(dto.adminApproved());
@@ -174,5 +188,10 @@ public class CourseFactory {
     /** Course codes are stored trimmed and upper case so uniqueness ignores case. */
     public static String normalizeCode(String code) {
         return code == null || code.isBlank() ? null : code.trim().toUpperCase(java.util.Locale.ROOT);
+    }
+
+    /** A blank descriptive field is stored as absent. */
+    public static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 }

@@ -1114,6 +1114,14 @@ public class CourseDraftServiceImpl implements CourseDraftService {
         draft.setThumbnailUrl(text(node, "thumbnail_url"));
         draft.setBannerUrl(text(node, "banner_url"));
         draft.setIntroVideoUrl(text(node, "intro_video_url"));
+        // Snapshots taken before the studio's details fields existed simply leave them empty.
+        draft.setCourseType(apps.sarafrika.elimika.course.util.enums.CourseType.fromValue(text(node, "course_type")));
+        draft.setTargetAudience(text(node, "target_audience"));
+        draft.setInstructorRequirements(text(node, "instructor_requirements"));
+        draft.setCertification(text(node, "certification"));
+        draft.setGoverningBody(text(node, "governing_body"));
+        draft.setVisibility(apps.sarafrika.elimika.course.util.enums.CourseVisibility.fromValue(text(node, "visibility")));
+        draft.setLicensingTerms(text(node, "licensing_terms"));
     }
 
     private void restoreCategories(UUID draftCourseUuid, JsonNode categories) {
@@ -2043,6 +2051,13 @@ public class CourseDraftServiceImpl implements CourseDraftService {
         node.put("thumbnail_url", course.getThumbnailUrl());
         node.put("banner_url", course.getBannerUrl());
         node.put("intro_video_url", course.getIntroVideoUrl());
+        node.put("course_type", course.getCourseType() == null ? null : course.getCourseType().getValue());
+        node.put("target_audience", course.getTargetAudience());
+        node.put("instructor_requirements", course.getInstructorRequirements());
+        node.put("certification", course.getCertification());
+        node.put("governing_body", course.getGoverningBody());
+        node.put("visibility", course.getVisibility() == null ? null : course.getVisibility().getValue());
+        node.put("licensing_terms", course.getLicensingTerms());
         return node;
     }
 
@@ -2410,6 +2425,13 @@ public class CourseDraftServiceImpl implements CourseDraftService {
         to.setThumbnailUrl(from.getThumbnailUrl());
         to.setIntroVideoUrl(from.getIntroVideoUrl());
         to.setBannerUrl(from.getBannerUrl());
+        to.setCourseType(from.getCourseType());
+        to.setTargetAudience(from.getTargetAudience());
+        to.setInstructorRequirements(from.getInstructorRequirements());
+        to.setCertification(from.getCertification());
+        to.setGoverningBody(from.getGoverningBody());
+        to.setVisibility(from.getVisibility());
+        to.setLicensingTerms(from.getLicensingTerms());
     }
 
     private void copyLessonFields(Lesson from, Lesson to) {

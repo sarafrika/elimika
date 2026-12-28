@@ -233,6 +233,46 @@ class CourseDraftPromotionIntegrationTest {
     }
 
     @Test
+    @DisplayName("the studio's course details fields follow a draft, go live on approval and are kept in the version")
+    void studioDetailsFollowTheDraft() {
+        Course live = publishedApprovedCourse("Sight-Reading Piano");
+        live.setCourseType(apps.sarafrika.elimika.course.util.enums.CourseType.SHORT_COURSE);
+        live.setTargetAudience("Beginning pianists");
+        live.setInstructorRequirements("Grade 5 piano");
+        live.setCertification("Certificate of completion");
+        live.setGoverningBody("ABRSM");
+        live.setVisibility(apps.sarafrika.elimika.course.util.enums.CourseVisibility.PRIVATE);
+        live.setLicensingTerms("All rights reserved");
+        courseRepository.saveAndFlush(live);
+
+        Course draft = draftService.openDraft(live.getUuid());
+        assertThat(draft.getCourseType()).isEqualTo(apps.sarafrika.elimika.course.util.enums.CourseType.SHORT_COURSE);
+        assertThat(draft.getTargetAudience()).isEqualTo("Beginning pianists");
+        assertThat(draft.getVisibility()).isEqualTo(apps.sarafrika.elimika.course.util.enums.CourseVisibility.PRIVATE);
+        assertThat(draft.getGoverningBody()).isEqualTo("ABRSM");
+
+        draft.setVisibility(apps.sarafrika.elimika.course.util.enums.CourseVisibility.PUBLIC);
+        draft.setCourseType(apps.sarafrika.elimika.course.util.enums.CourseType.VOCATIONAL);
+        draft.setLicensingTerms("CC BY-NC 4.0");
+        courseRepository.save(draft);
+        draftService.promote(live.getUuid(), null);
+
+        Course reloaded = courseRepository.findByUuid(live.getUuid()).orElseThrow();
+        assertThat(reloaded.getVisibility()).isEqualTo(apps.sarafrika.elimika.course.util.enums.CourseVisibility.PUBLIC);
+        assertThat(reloaded.getCourseType()).isEqualTo(apps.sarafrika.elimika.course.util.enums.CourseType.VOCATIONAL);
+        assertThat(reloaded.getLicensingTerms()).isEqualTo("CC BY-NC 4.0");
+        assertThat(reloaded.getCertification()).isEqualTo("Certificate of completion");
+        assertThat(reloaded.getInstructorRequirements()).isEqualTo("Grade 5 piano");
+
+        String stored = jdbc.queryForObject("SELECT course_type || '|' || visibility FROM courses WHERE uuid = ?", String.class, live.getUuid());
+        assertThat(stored).isEqualTo("VOCATIONAL|PUBLIC");
+        String versioned = jdbc.queryForObject(
+                "SELECT (snapshot -> 'course' ->> 'course_type') || '|' || (snapshot -> 'course' ->> 'target_audience') "
+                        + "FROM course_version_snapshots WHERE course_uuid = ?", String.class, live.getUuid());
+        assertThat(versioned).isEqualTo("VOCATIONAL|Beginning pianists");
+    }
+
+    @Test
     @DisplayName("promotion preserves live lesson uuids so learner progress keeps resolving")
     void promotePreservesLiveLessonUuids() {
         Course live = publishedApprovedCourse("Course");
