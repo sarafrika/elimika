@@ -1,3 +1,10 @@
+# [2.214.0](https://github.com/sarafrika/elimika/compare/v2.213.0...v2.214.0) (2026-12-28)
+
+
+### Features
+
+* **course:** review and submit to a moderator, and the moderator role ([a4b3682](https://github.com/sarafrika/elimika/commit/a4b36823fab8bff71f457e732ec078eb400e0116))
+
 # [2.213.0](https://github.com/sarafrika/elimika/compare/v2.212.0...v2.213.0) (2026-12-25)
 
 
