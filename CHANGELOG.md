@@ -1,3 +1,10 @@
+# [2.215.0](https://github.com/sarafrika/elimika/compare/v2.214.0...v2.215.0) (2026-12-28)
+
+
+### Features
+
+* **course:** the studio's course details fields ([00c9498](https://github.com/sarafrika/elimika/commit/00c94983af3ce172fa6848e50c4acd556baff130))
+
 # [2.214.0](https://github.com/sarafrika/elimika/compare/v2.213.0...v2.214.0) (2026-12-28)
 
 
