@@ -25,6 +25,8 @@ public interface RubricCriteriaRepository extends JpaRepository<RubricCriteria, 
     /** Every criterion of one rubric, in display order. Used when a rubric is embedded in a course version snapshot. */
     List<RubricCriteria> findByRubricUuidOrderByDisplayOrderAsc(UUID rubricUuid);
 
+    List<RubricCriteria> findByUuidIn(java.util.Collection<UUID> uuids);
+
     Optional<RubricCriteria> findByUuidAndRubricUuid(UUID uuid, UUID rubricUuid);
 
     boolean existsByUuidAndRubricUuid(UUID uuid, UUID rubricUuid);

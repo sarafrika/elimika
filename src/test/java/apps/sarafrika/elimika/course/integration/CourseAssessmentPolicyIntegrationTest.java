@@ -136,6 +136,7 @@ class CourseAssessmentPolicyIntegrationTest {
     @Autowired private CourseLearningOutcomeCompetencyRepository competencyRepository;
     @Autowired private LessonRepository lessonRepository;
     @Autowired private ClassDefinitionLookupService classDefinitionLookupService;
+    @Autowired private apps.sarafrika.elimika.course.internal.CourseAssessmentPolicies policies;
 
     private UUID courseCreatorUuid;
     private UUID studentUuid;
@@ -175,6 +176,27 @@ class CourseAssessmentPolicyIntegrationTest {
         studentUuid = UUID.randomUUID();
         jdbc.update("INSERT INTO students (uuid, user_uuid, full_name, created_by) "
                 + "VALUES (?, ?, 'Test Student', 'test')", studentUuid, studentUser);
+    }
+
+    @Test
+    @DisplayName("a live course's draft, which has no policy of its own, reads the live course's")
+    void draftReadsTheLivePolicy() {
+        Course live = persistCourse();
+        CourseAssessmentPolicy policy = new CourseAssessmentPolicy();
+        policy.setCourseUuid(live.getUuid());
+        policy.setAttendanceMethod(apps.sarafrika.elimika.course.util.enums.AttendanceMethod.MINUTES);
+        policy.setMinimumAttendancePercentage(new BigDecimal("75.00"));
+        policyRepository.saveAndFlush(policy);
+        Course draft = persistCourse();
+        draft.setParentCourseUuid(live.getUuid());
+        draft.setStatus(apps.sarafrika.elimika.course.util.enums.ContentStatus.DRAFT);
+        draft.setActive(false);
+        draft.setAdminApproved(false);
+        draft = courseRepository.saveAndFlush(draft);
+
+        assertThat(policies.effective(draft.getUuid()).attendanceMethod()).isEqualTo(apps.sarafrika.elimika.course.util.enums.AttendanceMethod.MINUTES);
+        assertThat(policies.read(draft.getUuid()).minimumAttendancePercentage()).isEqualByComparingTo("75.00");
+        assertThat(policies.read(draft.getUuid()).saved()).isTrue();
     }
 
     @Test

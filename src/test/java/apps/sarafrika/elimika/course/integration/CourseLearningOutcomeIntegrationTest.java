@@ -279,6 +279,15 @@ class CourseLearningOutcomeIntegrationTest {
                 + "FROM course_version_snapshots WHERE course_uuid = ?", String.class, live)).isEqualTo(scales.toString());
         assertThat(jdbc.queryForObject("SELECT snapshot -> 'rubrics' -> 0 ->> 'uuid' "
                 + "FROM course_version_snapshots WHERE course_uuid = ?", String.class, live)).isEqualTo(scales.toString());
+
+        // The next edit names the live rows; the new draft's copies keep their codes instead of being replaced.
+        UUID liveOutcome = jdbc.queryForObject("SELECT uuid FROM course_learning_outcomes WHERE course_uuid = ?", UUID.class, live);
+        putOutcomes(OWNER, live, body(outcomes("{\"uuid\": \"" + liveOutcome + "\", \"description\": \"Play scales evenly\", \"learning_domain\": \"practical_skill\"}"),
+                competencies(competency(TECHNIQUE, new int[]{0}, scales), competency(MUSICIANSHIP, new int[]{0}))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.outcomes.length()").value(1))
+                .andExpect(jsonPath("$.data.outcomes[0].code").value("CLO-01"))
+                .andExpect(jsonPath("$.data.outcomes[0].description").value("Play scales evenly"));
     }
 
     @Test

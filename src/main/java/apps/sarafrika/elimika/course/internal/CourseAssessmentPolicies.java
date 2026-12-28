@@ -96,7 +96,7 @@ public class CourseAssessmentPolicies {
     @Transactional(readOnly = true)
     public Effective effective(UUID courseUuid) {
         BigDecimal passMark = courseRepository.findByUuid(courseUuid).map(Course::getPassMark).orElse(null);
-        return policyRepository.findByCourseUuid(courseUuid)
+        return stored(courseUuid)
                 .map(policy -> new Effective(passMark, policy.getMinimumAttendancePercentage(),
                         policy.getMandatoryTaskFailure() == null ? MandatoryTaskFailure.BLOCK_COMPLETION : policy.getMandatoryTaskFailure(),
                         policy.getMaxAttempts(),
@@ -113,6 +113,16 @@ public class CourseAssessmentPolicies {
                 .orElseGet(() -> defaults(passMark));
     }
 
+    /**
+     * The course's saved policy. A live course's draft has none of its own (the policy is written to the
+     * live course), so a draft reads its live course's.
+     */
+    private java.util.Optional<CourseAssessmentPolicy> stored(UUID courseUuid) {
+        return policyRepository.findByCourseUuid(courseUuid).or(() -> courseRepository.findByUuid(courseUuid)
+                .map(Course::getParentCourseUuid)
+                .flatMap(policyRepository::findByCourseUuid));
+    }
+
     static Effective defaults(BigDecimal passMark) {
         return new Effective(passMark, null, MandatoryTaskFailure.BLOCK_COMPLETION, null, SelectedAttempt.LATEST, NO_CAP,
                 MissingWorkRule.HOLD_INCOMPLETE, OptionalWorkRule.LEAVE_OUT, MandatoryTaskFailure.BLOCK_COMPLETION,
@@ -122,7 +132,7 @@ public class CourseAssessmentPolicies {
     /** Whether a passing result earns a certificate; true until a saved policy says otherwise. */
     @Transactional(readOnly = true)
     public boolean certificateEnabled(UUID courseUuid) {
-        return policyRepository.findByCourseUuid(courseUuid)
+        return stored(courseUuid)
                 .map(policy -> !Boolean.FALSE.equals(policy.getCertificateEnabled()))
                 .orElse(true);
     }
@@ -131,7 +141,7 @@ public class CourseAssessmentPolicies {
     public CourseAssessmentPolicyDTO read(UUID courseUuid) {
         Course course = courseRepository.findByUuid(courseUuid)
                 .orElseThrow(() -> new ResourceNotFoundException("Course not found with UUID: " + courseUuid));
-        return policyRepository.findByCourseUuid(courseUuid)
+        return stored(courseUuid)
                 .map(policy -> toDto(course, policy, true))
                 .orElseGet(() -> {
                     CourseAssessmentPolicy defaults = new CourseAssessmentPolicy();
