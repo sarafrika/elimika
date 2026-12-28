@@ -49,8 +49,25 @@ public record CourseEditDiffDTO(
 
         @Schema(description = "**[READ-ONLY]** Lessons the edit changes in place.", example = "2", accessMode = Schema.AccessMode.READ_ONLY)
         @JsonProperty(value = "lessons_modified", access = JsonProperty.Access.READ_ONLY)
-        int lessonsModified
+        int lessonsModified,
+
+        @Schema(description = "**[READ-ONLY]** Every difference between the live course and the draft, across course details, lessons, outcomes, competencies, assessment structure, tasks and rubrics. Items are matched by code, lesson number or title, since the draft's identifiers differ from the live course's.", accessMode = Schema.AccessMode.READ_ONLY)
+        @JsonProperty(value = "changes", access = JsonProperty.Access.READ_ONLY)
+        List<Change> changes
 ) {
+
+    @Schema(name = "CourseEditChange", description = "One difference between the live course and the draft.")
+    public record Change(
+            @Schema(description = "Course, Lessons, Outcomes, Competencies, Assessment structure, Rubrics, Requirements, Prerequisites or Categories", example = "Assessment structure")
+            @JsonProperty("area") String area,
+            @Schema(description = "The item within the area; empty for a field of the course itself", example = "Coursework › Recital")
+            @JsonProperty("item") String item,
+            @Schema(description = "The field that changed; empty when the whole item was added or removed", example = "weight_percentage")
+            @JsonProperty("field") String field,
+            @JsonProperty("from") String from,
+            @JsonProperty("to") String to
+    ) {
+    }
 
     @Schema(name = "CourseEditFieldChange", description = "A single course field the edit would change.")
     public record FieldChange(

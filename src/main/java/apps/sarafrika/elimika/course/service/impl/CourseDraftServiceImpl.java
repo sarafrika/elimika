@@ -2209,7 +2209,8 @@ public class CourseDraftServiceImpl implements CourseDraftService {
         int removed = (int) liveLessonUuids.stream().filter(u -> !keptSources.contains(u)).count();
         int modified = countModifiedLessons(draftLessons);
 
-        return new CourseEditDiffDTO(liveCourseUuid, draft.getUuid(), changes, added, removed, modified);
+        return new CourseEditDiffDTO(liveCourseUuid, draft.getUuid(), changes, added, removed, modified,
+                CourseSnapshotDiff.compare(snapshotTree(liveCourseUuid), snapshotTree(draft.getUuid())));
     }
 
     private int countModifiedLessons(List<Lesson> draftLessons) {
