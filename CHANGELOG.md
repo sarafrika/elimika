@@ -1,3 +1,15 @@
+# [2.217.0](https://github.com/sarafrika/elimika/compare/v2.216.0...v2.217.0) (2026-12-28)
+
+
+### Bug Fixes
+
+* **course:** backfill criterion competency links for courses older than the links table ([18787ae](https://github.com/sarafrika/elimika/commit/18787aec50dfff4bf9d4db702da28c228a85317c))
+
+
+### Features
+
+* **course:** the competency matrix carries each task's instrument and evidence rows ([7d78e47](https://github.com/sarafrika/elimika/commit/7d78e4769a5bc3615ec4fb0e4d0c55f27e2e6415))
+
 # [2.216.0](https://github.com/sarafrika/elimika/compare/v2.215.0...v2.216.0) (2026-12-28)
 
 
