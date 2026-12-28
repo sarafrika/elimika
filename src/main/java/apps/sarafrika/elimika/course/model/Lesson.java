@@ -58,4 +58,24 @@ public class Lesson extends BaseEntity {
      */
     @Column(name = "source_lesson_uuid")
     private UUID sourceLessonUuid;
+
+    /** Competencies of the course this lesson teaches. Planned, not assessed: the lesson's tasks give the evidence. */
+    @Column(name = "planned_competency_uuids", columnDefinition = "uuid[]")
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.ARRAY)
+    private java.util.List<UUID> plannedCompetencyUuids = new java.util.ArrayList<>();
+
+    /** Outcomes this lesson teaches beyond those its planned competencies serve. */
+    @Column(name = "planned_outcome_uuids", columnDefinition = "uuid[]")
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.ARRAY)
+    private java.util.List<UUID> plannedOutcomeUuids = new java.util.ArrayList<>();
+
+    @Column(name = "outcome_rationale")
+    private String outcomeRationale;
+
+    /** The lesson is deliberately not assessed, so having no task is not a gap. */
+    @Column(name = "assessment_exempt", nullable = false)
+    private Boolean assessmentExempt = false;
+
+    @Column(name = "exemption_reason")
+    private String exemptionReason;
 }

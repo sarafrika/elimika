@@ -89,6 +89,7 @@ public class CourseEvaluationService {
     private final CourseAssessmentLineItemEvidenceRepository lineItemEvidenceRepository;
     private final RubricVersions rubricVersions;
     private final CourseDraftService courseDraftService;
+    private final CourseCounterparts counterparts;
     private final CoursePendingEditService coursePendingEditService;
     private final LessonRepository lessonRepository;
     private final QuizRepository quizRepository;
@@ -228,11 +229,14 @@ public class CourseEvaluationService {
         Course course = courseRepository.findByUuid(courseUuid)
                 .orElseThrow(() -> new ResourceNotFoundException("Course not found with UUID: " + courseUuid));
         UUID targetCourseUuid = courseDraftService.resolveEditableCourseUuid(courseUuid);
-        List<CourseLearningOutcomeCompetency> competencies = competencyRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(targetCourseUuid);
-        List<CourseLearningOutcomeCompetency> chosen = competencies.stream()
-                .filter(c -> request.competencyUuids().contains(c.getUuid())).toList();
-        if (chosen.size() != new HashSet<>(request.competencyUuids()).size()) {
-            throw new IllegalArgumentException("Every competency the rubric gives evidence for must be one of this course's competencies");
+        // The creator names the live course's competencies; on a draft they are its copies.
+        List<CourseLearningOutcomeCompetency> chosen = new ArrayList<>();
+        for (UUID competencyUuid : new java.util.LinkedHashSet<>(request.competencyUuids())) {
+            try {
+                chosen.add(counterparts.competency(courseUuid, targetCourseUuid, competencyUuid));
+            } catch (ResourceNotFoundException notFound) {
+                throw new IllegalArgumentException("Every competency the rubric gives evidence for must be one of this course's competencies");
+            }
         }
         AssessmentRubric rubric = new AssessmentRubric();
         rubric.setTitle(request.title().trim());
@@ -283,9 +287,7 @@ public class CourseEvaluationService {
         Course course = courseRepository.findByUuid(courseUuid)
                 .orElseThrow(() -> new ResourceNotFoundException("Course not found with UUID: " + courseUuid));
         UUID targetCourseUuid = courseDraftService.resolveEditableCourseUuid(courseUuid);
-        CourseLearningOutcomeCompetency competency = competencyRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(targetCourseUuid).stream()
-                .filter(c -> c.getUuid().equals(competencyUuid)).findFirst()
-                .orElseThrow(() -> new ResourceNotFoundException("Competency not found in this course: " + competencyUuid));
+        CourseLearningOutcomeCompetency competency = counterparts.competency(courseUuid, targetCourseUuid, competencyUuid);
         UUID rubricUuid = request.rubricUuid();
         if (rubricUuid == null) {
             if (competency.getRubricUuids().size() != 1) {
@@ -382,13 +384,19 @@ public class CourseEvaluationService {
         List<RubricCriterionCompetencyLink> rows = new ArrayList<>();
         for (int index = 0; index < request.links().size(); index++) {
             CriterionCompetencyLinksRequest.Link link = request.links().get(index);
-            if (!byUuid.containsKey(link.competencyUuid())) {
+            UUID competencyUuid;
+            try {
+                competencyUuid = counterparts.competency(courseUuid, targetCourseUuid, link.competencyUuid()).getUuid();
+            } catch (ResourceNotFoundException notFound) {
                 throw new IllegalArgumentException("Competency " + link.competencyUuid() + " is not one of this course's competencies");
             }
-            if (!seen.add(link.competencyUuid())) {
+            if (!byUuid.containsKey(competencyUuid)) {
+                throw new IllegalArgumentException("Competency " + link.competencyUuid() + " is not one of this course's competencies");
+            }
+            if (!seen.add(competencyUuid)) {
                 throw new IllegalArgumentException("A criterion links each competency once");
             }
-            rows.add(new RubricCriterionCompetencyLink(criterion.getUuid(), link.competencyUuid(),
+            rows.add(new RubricCriterionCompetencyLink(criterion.getUuid(), competencyUuid,
                     link.weight().setScale(2, RoundingMode.HALF_UP), link.isRequired(),
                     link.minimumPercentage() == null ? null : link.minimumPercentage().setScale(2, RoundingMode.HALF_UP), index + 1));
         }

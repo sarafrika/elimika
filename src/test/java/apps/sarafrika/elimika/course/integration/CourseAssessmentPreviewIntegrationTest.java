@@ -181,6 +181,41 @@ class CourseAssessmentPreviewIntegrationTest {
     }
 
     @Test
+    @DisplayName("a lesson without tasks warns unless it is deliberately not assessed; a planned competency no task in the lesson assesses is a note")
+    void lessonPlanInThePreview() {
+        Plain p = plain();
+        Lesson bare = new Lesson();
+        bare.setCourseUuid(p.course().getUuid());
+        bare.setLessonNumber(9);
+        bare.setTitle("Revision");
+        bare.setStatus(apps.sarafrika.elimika.course.util.enums.ContentStatus.PUBLISHED);
+        bare.setActive(true);
+        bare = lessonRepository.saveAndFlush(bare);
+        CourseLearningOutcome outcome = outcome(p.course(), "Play with a steady pulse");
+        CourseLearningOutcomeCompetency pulse = competency(outcome, "Pulse control", "70.00", 1, false);
+        bare.setPlannedCompetencyUuids(new java.util.ArrayList<>(List.of(pulse.getUuid())));
+        lessonRepository.saveAndFlush(bare);
+
+        CourseAssessmentPreviewDTO before = preview.preview(p.course().getUuid());
+        assertThat(before.issues()).filteredOn(i -> "LESSON_NO_TASK".equals(i.code())).extracting(CourseAssessmentPreviewDTO.Issue::message)
+                .anyMatch(m -> m.contains("Revision"));
+        assertThat(before.issues()).filteredOn(i -> "LESSON_PLAN_NOT_ASSESSED".equals(i.code())).singleElement()
+                .satisfies(i -> {
+                    assertThat(i.severity()).isEqualTo("note");
+                    assertThat(i.message()).contains("Lesson 9 plans \"Pulse control\"");
+                    assertThat(i.step()).isEqualTo("lessons");
+                });
+
+        bare.setAssessmentExempt(true);
+        bare.setExemptionReason("Revision only");
+        lessonRepository.saveAndFlush(bare);
+        CourseAssessmentPreviewDTO after = preview.preview(p.course().getUuid());
+        assertThat(after.issues()).filteredOn(i -> "LESSON_NO_TASK".equals(i.code())).extracting(CourseAssessmentPreviewDTO.Issue::message)
+                .noneMatch(m -> m.contains("Revision"));
+        assertThat(after.issues()).extracting(CourseAssessmentPreviewDTO.Issue::code).doesNotContain("LESSON_PLAN_NOT_ASSESSED");
+    }
+
+    @Test
     @DisplayName("the preview lists the structure and flags unbalanced weights, missing task weights and undecidable competencies")
     void previewFindsProblems() {
         Plain p = plain();
