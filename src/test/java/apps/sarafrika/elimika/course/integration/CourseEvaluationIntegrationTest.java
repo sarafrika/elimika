@@ -87,7 +87,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({apps.sarafrika.elimika.course.internal.OutcomeLinkedRubrics.class, CourseGradeBookServiceImpl.class, apps.sarafrika.elimika.course.internal.CourseResultService.class, apps.sarafrika.elimika.course.internal.CourseAssessmentPolicies.class, apps.sarafrika.elimika.course.internal.CompetencyAttainmentService.class, apps.sarafrika.elimika.course.internal.CourseEvaluationService.class, apps.sarafrika.elimika.course.internal.RubricVersions.class,
-        apps.sarafrika.elimika.course.internal.GradeRevisionRecorder.class,
+        apps.sarafrika.elimika.course.internal.GradeRevisionRecorder.class, apps.sarafrika.elimika.course.internal.CourseCounterparts.class,
         apps.sarafrika.elimika.course.internal.CourseProgressReportBuilder.class,
         MultiRubricGradingIntegrationTest.TestConfig.class, CourseEvaluationIntegrationTest.DraftMocks.class})
 @DisplayName("Evaluation: criterion links, evidence plans and required sources")

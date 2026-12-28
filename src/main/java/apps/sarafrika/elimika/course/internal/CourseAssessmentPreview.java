@@ -207,12 +207,24 @@ public class CourseAssessmentPreview {
             issues.add(note("CERTIFICATE_DISABLED", "Learners get their result and competencies but no certificate", "policy", courseUuid, POLICY));
         }
 
-        // Lessons without a task.
+        // Lessons without a task, unless deliberately not assessed; and the lesson plan against what the tasks assess.
+        Map<UUID, String> competencyNames = loaded.competencies.stream()
+                .collect(Collectors.toMap(CourseLearningOutcomeCompetency::getUuid, CourseLearningOutcomeCompetency::getName, (a, b) -> a));
         for (Lesson lesson : loaded.lessons) {
-            boolean covered = loaded.itemsByAssessment.values().stream().flatMap(List::stream)
-                    .anyMatch(item -> lesson.getUuid().equals(item.getLessonUuid()));
-            if (!covered) {
+            List<CourseAssessmentLineItem> lessonTasks = loaded.itemsByAssessment.values().stream().flatMap(List::stream)
+                    .filter(item -> lesson.getUuid().equals(item.getLessonUuid())).toList();
+            if (lessonTasks.isEmpty() && !Boolean.TRUE.equals(lesson.getAssessmentExempt())) {
                 issues.add(warning("LESSON_NO_TASK", "Lesson " + lesson.getLessonNumber() + " \"" + lesson.getTitle() + "\" has no graded task", "lesson", lesson.getUuid(), TASKS));
+            }
+            Set<UUID> assessed = lessonTasks.stream()
+                    .flatMap(item -> loaded.evidenceByItem.getOrDefault(item.getUuid(), List.of()).stream())
+                    .map(CourseAssessmentLineItemEvidence::getCompetencyUuid).collect(Collectors.toSet());
+            for (UUID planned : lesson.getPlannedCompetencyUuids() == null ? List.<UUID>of() : lesson.getPlannedCompetencyUuids()) {
+                String name = competencyNames.get(planned);
+                if (name != null && !assessed.contains(planned) && !Boolean.TRUE.equals(lesson.getAssessmentExempt())) {
+                    issues.add(note("LESSON_PLAN_NOT_ASSESSED", "Lesson " + lesson.getLessonNumber() + " plans \"" + name
+                            + "\" but no task in it assesses it yet", "lesson", lesson.getUuid(), LESSONS));
+                }
             }
         }
 

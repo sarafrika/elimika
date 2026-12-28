@@ -220,7 +220,9 @@ public class CourseDraftServiceImpl implements CourseDraftService {
         cloneRequirements(live.getUuid(), draft.getUuid(), CloneMode.DRAFT);
         cloneTrainingRequirements(live.getUuid(), draft.getUuid(), CloneMode.DRAFT);
         clonePrerequisites(live.getUuid(), draft.getUuid());
-        copyLineItemEvidence(clonedItems, cloneLearningOutcomes(live.getUuid(), draft.getUuid()));
+        OutcomeIds draftIds = cloneLearningOutcomes(live.getUuid(), draft.getUuid());
+        copyLineItemEvidence(clonedItems, draftIds.competencies());
+        remapLessonPlans(draft.getUuid(), draftIds);
 
         log.info("Opened draft {} for live course {}", draft.getUuid(), liveCourseUuid);
         return draft;
@@ -262,7 +264,9 @@ public class CourseDraftServiceImpl implements CourseDraftService {
         cloneRequirements(source.getUuid(), copy.getUuid(), CloneMode.COPY);
         cloneTrainingRequirements(source.getUuid(), copy.getUuid(), CloneMode.COPY);
         clonePrerequisites(source.getUuid(), copy.getUuid());
-        copyLineItemEvidence(copiedItems, cloneLearningOutcomes(source.getUuid(), copy.getUuid()));
+        OutcomeIds copyIds = cloneLearningOutcomes(source.getUuid(), copy.getUuid());
+        copyLineItemEvidence(copiedItems, copyIds.competencies());
+        remapLessonPlans(copy.getUuid(), copyIds);
         cloneSkills(source.getUuid(), copy.getUuid());
 
         log.info("Duplicated course {} as new draft course {}", sourceCourseUuid, copy.getUuid());
@@ -287,7 +291,9 @@ public class CourseDraftServiceImpl implements CourseDraftService {
         promoteRequirements(draft.getUuid(), live.getUuid());
         promoteTrainingRequirements(draft.getUuid(), live.getUuid());
         promotePrerequisites(draft.getUuid(), live.getUuid());
-        copyLineItemEvidence(promotedItems, promoteLearningOutcomes(draft.getUuid(), live.getUuid()));
+        OutcomeIds liveIds = promoteLearningOutcomes(draft.getUuid(), live.getUuid());
+        copyLineItemEvidence(promotedItems, liveIds.competencies());
+        remapLessonPlans(live.getUuid(), liveIds);
 
         // Snapshot the resulting live tree before the draft goes away, so the version
         // history records what actually went live rather than what was proposed.
@@ -514,15 +520,43 @@ public class CourseDraftServiceImpl implements CourseDraftService {
         }
     }
 
-    /** Clones the outcomes and the competencies; returns source competency → clone. */
-    private Map<UUID, UUID> cloneLearningOutcomes(UUID sourceCourseUuid, UUID targetCourseUuid) {
+    /** Source outcome and competency uuids → their counterparts on another course. */
+    private record OutcomeIds(Map<UUID, UUID> outcomes, Map<UUID, UUID> competencies) {
+    }
+
+    /**
+     * Re-points every lesson plan of a course at that course's competencies and outcomes after they were
+     * copied under new uuids. A plan entry with no counterpart (its competency was deleted) is dropped.
+     */
+    private void remapLessonPlans(UUID courseUuid, OutcomeIds ids) {
+        for (Lesson lesson : lessonRepository.findByCourseUuidOrderByLessonNumberAsc(courseUuid)) {
+            List<UUID> competencies = remap(lesson.getPlannedCompetencyUuids(), ids.competencies());
+            List<UUID> outcomes = remap(lesson.getPlannedOutcomeUuids(), ids.outcomes());
+            if (!competencies.equals(lesson.getPlannedCompetencyUuids()) || !outcomes.equals(lesson.getPlannedOutcomeUuids())) {
+                lesson.setPlannedCompetencyUuids(new ArrayList<>(competencies));
+                lesson.setPlannedOutcomeUuids(new ArrayList<>(outcomes));
+                lessonRepository.save(lesson);
+            }
+        }
+    }
+
+    private static List<UUID> remap(List<UUID> uuids, Map<UUID, UUID> counterparts) {
+        if (uuids == null || uuids.isEmpty()) {
+            return List.of();
+        }
+        return uuids.stream().map(uuid -> counterparts.containsValue(uuid) ? uuid : counterparts.get(uuid))
+                .filter(Objects::nonNull).distinct().toList();
+    }
+
+    /** Clones the outcomes and the competencies; returns both maps of source → clone. */
+    private OutcomeIds cloneLearningOutcomes(UUID sourceCourseUuid, UUID targetCourseUuid) {
         Map<UUID, UUID> outcomes = new LinkedHashMap<>();
         for (CourseLearningOutcome outcome :
                 learningOutcomeRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(sourceCourseUuid)) {
             CourseLearningOutcome copy = learningOutcomeRepository.save(outcome.copyTo(targetCourseUuid));
             outcomes.put(outcome.getUuid(), copy.getUuid());
         }
-        return cloneCompetencies(sourceCourseUuid, targetCourseUuid, outcomes);
+        return new OutcomeIds(outcomes, cloneCompetencies(sourceCourseUuid, targetCourseUuid, outcomes));
     }
 
     /** Copies the source course's competencies onto the target, re-pointed at the target's outcomes. */
@@ -999,7 +1033,7 @@ public class CourseDraftServiceImpl implements CourseDraftService {
      * the draft's, row for row in display order, reusing live rows to keep their uuids where it can.
      */
     /** Promotes the outcomes and competencies; returns draft competency → live competency. */
-    private Map<UUID, UUID> promoteLearningOutcomes(UUID draftCourseUuid, UUID liveCourseUuid) {
+    private OutcomeIds promoteLearningOutcomes(UUID draftCourseUuid, UUID liveCourseUuid) {
         Map<UUID, UUID> outcomes = new LinkedHashMap<>();
         List<CourseLearningOutcome> desired =
                 learningOutcomeRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(draftCourseUuid);
@@ -1020,7 +1054,7 @@ public class CourseDraftServiceImpl implements CourseDraftService {
         learningOutcomeCompetencyRepository.deleteAll(
                 learningOutcomeCompetencyRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(liveCourseUuid));
         learningOutcomeCompetencyRepository.flush();
-        return cloneCompetencies(draftCourseUuid, liveCourseUuid, outcomes);
+        return new OutcomeIds(outcomes, cloneCompetencies(draftCourseUuid, liveCourseUuid, outcomes));
     }
 
     // ---------------------------------------------------------------- restore
@@ -1062,6 +1096,7 @@ public class CourseDraftServiceImpl implements CourseDraftService {
         if (tree.has("learning_outcomes")) {
             restoreLearningOutcomes(draft.getUuid(), tree);
         }
+        restoreLessonPlans(draft.getUuid(), tree.path("lessons"));
         restoreAssessments(draft.getUuid(), liveCourseUuid, tree.path("assessments"));
         restoreRequirements(draft.getUuid(), tree.path("requirements"));
         restoreTrainingRequirements(draft.getUuid(), tree.path("training_requirements"));
@@ -1152,12 +1187,55 @@ public class CourseDraftServiceImpl implements CourseDraftService {
             lesson.setStatus(contentStatus(node, "status"));
             lesson.setActive(bool(node, "active"));
             lesson.setSourceLessonUuid(liveLink(node, liveLessons));
+            // Snapshots before the lesson plan leave it empty; the links are resolved once outcomes are back.
+            lesson.setOutcomeRationale(text(node, "outcome_rationale"));
+            lesson.setAssessmentExempt(Boolean.TRUE.equals(bool(node, "assessment_exempt")));
+            lesson.setExemptionReason(text(node, "exemption_reason"));
             Lesson saved = lessonRepository.save(lesson);
 
             restoreContent(saved.getUuid(), node.path("content"));
             restoreQuizzes(saved.getUuid(), node.path("quizzes"));
             restoreAssignments(saved.getUuid(), node.path("assignments"));
             restorePracticeActivities(saved.getUuid(), node.path("practice_activities"));
+        }
+    }
+
+    /** Lays the snapshot's lesson plans back on the restored lessons, naming competencies by name and outcomes by code. */
+    private void restoreLessonPlans(UUID draftCourseUuid, JsonNode lessons) {
+        Map<String, UUID> competencies = competencyKeys(draftCourseUuid);
+        Map<String, UUID> outcomes = learningOutcomeRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(draftCourseUuid).stream()
+                .filter(outcome -> outcome.getCode() != null)
+                .collect(Collectors.toMap(outcome -> outcome.getCode().trim().toUpperCase(java.util.Locale.ROOT), CourseLearningOutcome::getUuid, (a, b) -> a));
+        Map<Integer, JsonNode> byNumber = new HashMap<>();
+        for (JsonNode node : lessons) {
+            Integer number = integer(node, "lesson_number");
+            if (number != null) {
+                byNumber.putIfAbsent(number, node);
+            }
+        }
+        for (Lesson lesson : lessonRepository.findByCourseUuidOrderByLessonNumberAsc(draftCourseUuid)) {
+            JsonNode node = byNumber.get(lesson.getLessonNumber());
+            if (node == null) {
+                continue;
+            }
+            List<UUID> planned = new ArrayList<>();
+            node.path("planned_competency_names").forEach(name -> {
+                UUID uuid = competencies.get(competencyKey(name.isNull() ? null : name.asString(null)));
+                if (uuid != null && !planned.contains(uuid)) {
+                    planned.add(uuid);
+                }
+            });
+            List<UUID> extra = new ArrayList<>();
+            node.path("planned_outcome_codes").forEach(code -> {
+                String value = code.isNull() ? null : code.asString(null);
+                UUID uuid = value == null ? null : outcomes.get(value.trim().toUpperCase(java.util.Locale.ROOT));
+                if (uuid != null && !extra.contains(uuid)) {
+                    extra.add(uuid);
+                }
+            });
+            lesson.setPlannedCompetencyUuids(planned);
+            lesson.setPlannedOutcomeUuids(extra);
+            lessonRepository.save(lesson);
         }
     }
 
@@ -2070,6 +2148,29 @@ public class CourseDraftServiceImpl implements CourseDraftService {
         node.put("learning_objectives", lesson.getLearningObjectives());
         node.put("status", lesson.getStatus() == null ? null : lesson.getStatus().getValue());
         node.put("active", lesson.getActive());
+        // The lesson plan. Uuids for reference; restore resolves competencies by name and outcomes by code,
+        // since a restored course's rows have new uuids.
+        ArrayNode plannedCompetencies = node.putArray("planned_competency_uuids");
+        ArrayNode plannedCompetencyNames = node.putArray("planned_competency_names");
+        List<UUID> planned = lesson.getPlannedCompetencyUuids() == null ? List.of() : lesson.getPlannedCompetencyUuids();
+        Map<UUID, String> competencyNames = planned.isEmpty() ? Map.of() : learningOutcomeCompetencyRepository.findByUuidIn(planned).stream()
+                .collect(Collectors.toMap(CourseLearningOutcomeCompetency::getUuid, CourseLearningOutcomeCompetency::getName, (a, b) -> a));
+        for (UUID uuid : planned) {
+            plannedCompetencies.add(str(uuid));
+            plannedCompetencyNames.add(competencyNames.get(uuid));
+        }
+        ArrayNode plannedOutcomes = node.putArray("planned_outcome_uuids");
+        ArrayNode plannedOutcomeCodes = node.putArray("planned_outcome_codes");
+        List<UUID> extra = lesson.getPlannedOutcomeUuids() == null ? List.of() : lesson.getPlannedOutcomeUuids();
+        Map<UUID, String> outcomeCodes = extra.isEmpty() ? Map.of() : learningOutcomeRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(lesson.getCourseUuid()).stream()
+                .collect(Collectors.toMap(CourseLearningOutcome::getUuid, CourseLearningOutcome::getCode, (a, b) -> a));
+        for (UUID uuid : extra) {
+            plannedOutcomes.add(str(uuid));
+            plannedOutcomeCodes.add(outcomeCodes.get(uuid));
+        }
+        node.put("outcome_rationale", lesson.getOutcomeRationale());
+        node.put("assessment_exempt", Boolean.TRUE.equals(lesson.getAssessmentExempt()));
+        node.put("exemption_reason", lesson.getExemptionReason());
 
         ArrayNode content = node.putArray("content");
         for (LessonContent c : lessonContentRepository.findByLessonUuidOrderByDisplayOrderAsc(lesson.getUuid())) {
@@ -2441,6 +2542,12 @@ public class CourseDraftServiceImpl implements CourseDraftService {
         to.setLearningObjectives(from.getLearningObjectives());
         to.setStatus(from.getStatus());
         to.setActive(from.getActive());
+        // The plan names the source course's competencies and outcomes; remapLessonPlans re-points them.
+        to.setPlannedCompetencyUuids(new ArrayList<>(from.getPlannedCompetencyUuids() == null ? List.of() : from.getPlannedCompetencyUuids()));
+        to.setPlannedOutcomeUuids(new ArrayList<>(from.getPlannedOutcomeUuids() == null ? List.of() : from.getPlannedOutcomeUuids()));
+        to.setOutcomeRationale(from.getOutcomeRationale());
+        to.setAssessmentExempt(Boolean.TRUE.equals(from.getAssessmentExempt()));
+        to.setExemptionReason(from.getExemptionReason());
     }
 
     private void copyContentFields(LessonContent from, LessonContent to) {
