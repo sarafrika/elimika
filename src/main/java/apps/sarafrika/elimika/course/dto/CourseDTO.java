@@ -343,6 +343,49 @@ public record CourseDTO(
         @JsonProperty("banner_url")
         String bannerUrl,
 
+        @Schema(description = "**[OPTIONAL]** The kind of course: SHORT_COURSE, ACADEMIC, VOCATIONAL or PROFESSIONAL_DEVELOPMENT.",
+                example = "SHORT_COURSE", nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        @JsonProperty("course_type")
+        apps.sarafrika.elimika.course.util.enums.CourseType courseType,
+
+        @Schema(description = "**[OPTIONAL]** Who the course is for.", example = "Beginning pianists", maxLength = 500,
+                nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        @Size(max = 500, message = "Target audience must not exceed 500 characters")
+        @JsonProperty("target_audience")
+        String targetAudience,
+
+        @Schema(description = "**[OPTIONAL]** What an instructor needs to deliver the course, in the creator's words. "
+                + "Structured requirements an instructor or organisation must meet to train it are the course's training requirements.",
+                example = "Grade 5 piano or equivalent teaching experience", maxLength = 4000, nullable = true,
+                requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        @Size(max = 4000, message = "Instructor requirements must not exceed 4000 characters")
+        @JsonProperty("instructor_requirements")
+        String instructorRequirements,
+
+        @Schema(description = "**[OPTIONAL]** The certification the course leads to.", example = "Certificate of completion",
+                maxLength = 255, nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        @Size(max = 255, message = "Certification must not exceed 255 characters")
+        @JsonProperty("certification")
+        String certification,
+
+        @Schema(description = "**[OPTIONAL]** The body that governs or accredits that certification.", example = "ABRSM",
+                maxLength = 255, nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        @Size(max = 255, message = "Governing body must not exceed 255 characters")
+        @JsonProperty("governing_body")
+        String governingBody,
+
+        @Schema(description = "**[OPTIONAL]** Who the creator means the course for: PRIVATE, UNLISTED or PUBLIC. Recorded only; "
+                + "the catalogue does not filter on it yet.", example = "PUBLIC", nullable = true,
+                requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        @JsonProperty("visibility")
+        apps.sarafrika.elimika.course.util.enums.CourseVisibility visibility,
+
+        @Schema(description = "**[OPTIONAL]** Licensing terms for the course content.", example = "CC BY-NC 4.0",
+                maxLength = 1000, nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        @Size(max = 1000, message = "Licensing terms must not exceed 1000 characters")
+        @JsonProperty("licensing_terms")
+        String licensingTerms,
+
         @Schema(
                 description = "**[REQUIRED]** Course publication status in the content workflow.",
                 example = "published",
@@ -459,7 +502,7 @@ public record CourseDTO(
         return new CourseDTO(uuid, name, courseCode, courseCreatorUuid, categoryUuids, difficultyUuid, description,
                 objectives, prerequisites, prerequisiteType, durationHours, durationMinutes, passMark, classLimit, price,
                 minimumTrainingFee, creatorSharePercentage, instructorSharePercentage, revenueShareNotes,
-                ageLowerLimit, ageUpperLimit, thumbnailUrl, introVideoUrl, bannerUrl, status, active, adminApproved,
+                ageLowerLimit, ageUpperLimit, thumbnailUrl, introVideoUrl, bannerUrl, courseType, targetAudience, instructorRequirements, certification, governingBody, visibility, licensingTerms, status, active, adminApproved,
                 trainingRequirements, categoryNames, createdDate, createdBy, updatedDate, updatedBy,
                 lessonCount, ratingSummary, courseCreatorName);
     }
@@ -469,7 +512,7 @@ public record CourseDTO(
         return new CourseDTO(uuid, name, courseCode, courseCreatorUuid, categoryUuids, difficultyUuid, description,
                 objectives, prerequisites, prerequisiteType, durationHours, durationMinutes, passMark, classLimit, price,
                 minimumTrainingFee, creatorSharePercentage, instructorSharePercentage, revenueShareNotes,
-                ageLowerLimit, ageUpperLimit, thumbnailUrl, introVideoUrl, bannerUrl, status, active, adminApproved,
+                ageLowerLimit, ageUpperLimit, thumbnailUrl, introVideoUrl, bannerUrl, courseType, targetAudience, instructorRequirements, certification, governingBody, visibility, licensingTerms, status, active, adminApproved,
                 trainingRequirements, categoryNames, createdDate, createdBy, updatedDate, updatedBy,
                 lessonCount, ratingSummary, courseCreatorName);
     }
@@ -483,7 +526,7 @@ public record CourseDTO(
         return new CourseDTO(uuid, name, courseCode, courseCreatorUuid, categoryUuids, difficultyUuid, description,
                 objectives, prerequisites, prerequisiteType, durationHours, durationMinutes, passMark, classLimit, price,
                 null, null, null, null,
-                ageLowerLimit, ageUpperLimit, thumbnailUrl, introVideoUrl, bannerUrl, status, active, adminApproved,
+                ageLowerLimit, ageUpperLimit, thumbnailUrl, introVideoUrl, bannerUrl, courseType, targetAudience, instructorRequirements, certification, governingBody, visibility, licensingTerms, status, active, adminApproved,
                 trainingRequirements, categoryNames, createdDate, null, updatedDate, null,
                 lessonCount, ratingSummary, courseCreatorName);
     }

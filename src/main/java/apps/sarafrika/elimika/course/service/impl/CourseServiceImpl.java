@@ -384,7 +384,14 @@ public class CourseServiceImpl implements CourseService {
                 || differs(dto.classLimit(), baseline.getClassLimit())
                 || differs(dto.revenueShareNotes(), baseline.getRevenueShareNotes())
                 || differs(dto.ageLowerLimit(), baseline.getAgeLowerLimit())
-                || differs(dto.ageUpperLimit(), baseline.getAgeUpperLimit())) {
+                || differs(dto.ageUpperLimit(), baseline.getAgeUpperLimit())
+                || differs(dto.courseType(), baseline.getCourseType())
+                || differsText(dto.targetAudience(), baseline.getTargetAudience())
+                || differsText(dto.instructorRequirements(), baseline.getInstructorRequirements())
+                || differsText(dto.certification(), baseline.getCertification())
+                || differsText(dto.governingBody(), baseline.getGoverningBody())
+                || differs(dto.visibility(), baseline.getVisibility())
+                || differsText(dto.licensingTerms(), baseline.getLicensingTerms())) {
             return true;
         }
 
@@ -441,6 +448,11 @@ public class CourseServiceImpl implements CourseService {
 
     private boolean differs(Object incoming, Object current) {
         return incoming != null && !incoming.equals(current);
+    }
+
+    /** Absent text is no change; blank text clears the field, so it differs only from a value that is set. */
+    private boolean differsText(String incoming, String current) {
+        return incoming != null && !java.util.Objects.equals(CourseFactory.blankToNull(incoming), current);
     }
 
     private boolean differsNumerically(BigDecimal incoming, BigDecimal current) {
@@ -943,6 +955,28 @@ public class CourseServiceImpl implements CourseService {
         }
         if (dto.ageUpperLimit() != null) {
             existingCourse.setAgeUpperLimit(dto.ageUpperLimit());
+        }
+        // The studio's descriptive fields: absent means unchanged, blank text clears.
+        if (dto.courseType() != null) {
+            existingCourse.setCourseType(dto.courseType());
+        }
+        if (dto.targetAudience() != null) {
+            existingCourse.setTargetAudience(CourseFactory.blankToNull(dto.targetAudience()));
+        }
+        if (dto.instructorRequirements() != null) {
+            existingCourse.setInstructorRequirements(CourseFactory.blankToNull(dto.instructorRequirements()));
+        }
+        if (dto.certification() != null) {
+            existingCourse.setCertification(CourseFactory.blankToNull(dto.certification()));
+        }
+        if (dto.governingBody() != null) {
+            existingCourse.setGoverningBody(CourseFactory.blankToNull(dto.governingBody()));
+        }
+        if (dto.visibility() != null) {
+            existingCourse.setVisibility(dto.visibility());
+        }
+        if (dto.licensingTerms() != null) {
+            existingCourse.setLicensingTerms(CourseFactory.blankToNull(dto.licensingTerms()));
         }
         // Media fields accept external URLs as-is but reduce our own resolved
         // /api/v1/files/... URLs back to storage keys so round-tripped DTOs
