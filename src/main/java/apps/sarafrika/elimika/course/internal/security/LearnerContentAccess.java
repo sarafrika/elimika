@@ -76,7 +76,8 @@ public class LearnerContentAccess {
         return requestScopedCache.get(CACHE_STAFF, () ->
                 courseFootingCap.permitsAnyStaffFooting()
                         && (domainSecurityService.isInstructorOrAdmin()
-                                || domainSecurityService.isCourseCreator()));
+                                || domainSecurityService.isCourseCreator()
+                                || domainSecurityService.isContentModerator()));
     }
 
     /**

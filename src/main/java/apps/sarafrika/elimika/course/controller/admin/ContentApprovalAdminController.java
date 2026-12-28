@@ -41,11 +41,16 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 @PreAuthorize("@domainSecurityService.isPlatformAdmin()")
 public class ContentApprovalAdminController {
 
+    /** Course review is open to appointed moderators as well as platform admins; programmes stay with admins. */
+    private static final String MODERATOR = "@domainSecurityService.isContentModerator()";
+
     private final CourseService courseService;
     private final TrainingProgramService trainingProgramService;
     private final ContentModerationHistoryService contentModerationHistoryService;
     private final CoursePendingEditService coursePendingEditService;
+    private final apps.sarafrika.elimika.course.internal.CourseSubmissionService courseReviewService;
 
+    @PreAuthorize(MODERATOR)
     @GetMapping("/courses/pending")
     @Operation(
             summary = "List courses pending first approval",
@@ -64,6 +69,7 @@ public class ContentApprovalAdminController {
         return ResponseEntity.ok(ApiResponse.success(PagedDTO.from(pending, baseUrl), "Pending courses retrieved successfully"));
     }
 
+    @PreAuthorize(MODERATOR)
     @GetMapping("/courses/pending-edits")
     @Operation(
             summary = "List edits to published courses awaiting review",
@@ -86,6 +92,7 @@ public class ContentApprovalAdminController {
                 "Pending course edits retrieved successfully"));
     }
 
+    @PreAuthorize(MODERATOR)
     @GetMapping("/courses/{uuid}/pending-edit/diff")
     @Operation(
             summary = "Show what a pending edit would change",
@@ -106,6 +113,7 @@ public class ContentApprovalAdminController {
                 "Course edit diff retrieved successfully"));
     }
 
+    @PreAuthorize(MODERATOR)
     @PostMapping("/courses/{uuid}/moderate")
     @Operation(
             summary = "Moderate a course or its pending edit",
@@ -135,9 +143,12 @@ public class ContentApprovalAdminController {
         boolean hasPendingEdit = coursePendingEditService.findPending(uuid).isPresent();
         ModerationAction action = request.action();
         String reason = request.reason();
+        if (action == ModerationAction.SUBMITTED) {
+            throw new IllegalArgumentException("A course is submitted by its creator, not by a moderator");
+        }
 
         if (hasPendingEdit && action != ModerationAction.REVOKED) {
-            // The decision is about the proposed change, not the live course.
+            // The decision is about the proposed change, not the live course; asking for changes rejects the edit with remarks.
             if (action == ModerationAction.APPROVED) {
                 coursePendingEditService.approve(uuid, reason);
             } else {
@@ -152,19 +163,24 @@ public class ContentApprovalAdminController {
         }
 
         CourseDTO course = switch (action) {
-            case APPROVED -> courseService.approveCourse(uuid, reason);
+            case APPROVED -> courseReviewService.approve(uuid, reason);
+            case CHANGES_REQUESTED -> courseReviewService.requestChanges(uuid, reason);
             case REJECTED -> courseService.unapproveCourse(uuid, reason, ModerationAction.REJECTED);
             case REVOKED -> courseService.unapproveCourse(uuid, reason, ModerationAction.REVOKED);
+            case SUBMITTED -> throw new IllegalArgumentException("A course is submitted by its creator");
         };
 
         String message = switch (action) {
-            case APPROVED -> "Course approved successfully";
+            case APPROVED -> "Course approved and published successfully";
+            case CHANGES_REQUESTED -> "Changes requested; the course is back with its creator";
             case REJECTED -> "Course rejected successfully";
             case REVOKED -> "Course approval revoked successfully";
+            case SUBMITTED -> "";
         };
         return ResponseEntity.ok(ApiResponse.success(course, message));
     }
 
+    @PreAuthorize(MODERATOR)
     @GetMapping("/courses/{uuid}/approval-status")
     @Operation(summary = "Get course approval status")
     public ResponseEntity<ApiResponse<Boolean>> getCourseApprovalStatus(@PathVariable UUID uuid) {
@@ -173,6 +189,7 @@ public class ContentApprovalAdminController {
         return ResponseEntity.ok(ApiResponse.success(approved, message));
     }
 
+    @PreAuthorize(MODERATOR)
     @GetMapping("/courses/{uuid}/moderation-history")
     @Operation(operationId = "getCourseModerationHistory", summary = "Get course moderation history")
     public ResponseEntity<ApiResponse<PagedDTO<ContentModerationHistoryDTO>>> getCourseModerationHistory(
@@ -216,14 +233,16 @@ public class ContentApprovalAdminController {
 
         TrainingProgramDTO program = switch (action) {
             case APPROVED -> trainingProgramService.approveProgram(uuid, reason);
-            case REJECTED -> trainingProgramService.unapproveProgram(uuid, reason, ModerationAction.REJECTED);
+            case REJECTED, CHANGES_REQUESTED -> trainingProgramService.unapproveProgram(uuid, reason, ModerationAction.REJECTED);
+            case SUBMITTED -> throw new IllegalArgumentException("A programme is submitted by its creator");
             case REVOKED -> trainingProgramService.unapproveProgram(uuid, reason, ModerationAction.REVOKED);
         };
 
         String message = switch (action) {
             case APPROVED -> "Training program approved successfully";
-            case REJECTED -> "Training program rejected successfully";
+            case REJECTED, CHANGES_REQUESTED -> "Training program rejected successfully";
             case REVOKED -> "Training program approval revoked successfully";
+            case SUBMITTED -> "";
         };
         return ResponseEntity.ok(ApiResponse.success(program, message));
     }

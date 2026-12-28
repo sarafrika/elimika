@@ -131,6 +131,7 @@ public class RevenueAnalyticsServiceImpl implements RevenueAnalyticsService {
             case organisation_user -> loadOrganisationSales(range, normalizedStatus, scopeEnum, classDefinitionUuid, pageable);
             case student -> loadStudentSales(range, normalizedStatus, scopeEnum, studentUuid, pageable);
             case parent -> loadGuardianSales(range, normalizedStatus, scopeEnum, studentUuid, pageable);
+            case moderator -> throw new AccessDeniedException("Moderators have no revenue view");
         };
 
         return sales.map(view -> toSaleDto(view, includeBuyer));
@@ -413,6 +414,7 @@ public class RevenueAnalyticsServiceImpl implements RevenueAnalyticsService {
             case organisation_user -> loadOrganisationLines(range);
             case student -> loadStudentLines(range);
             case parent -> loadGuardianLines(range);
+            case moderator -> throw new AccessDeniedException("Moderators have no revenue view");
         };
     }
 
@@ -820,6 +822,7 @@ public class RevenueAnalyticsServiceImpl implements RevenueAnalyticsService {
             }
             case parent -> revenueQueryService.orderBelongsToStudentUuids(normalizedOrderId, resolveGuardianStudentUuids());
             case admin -> true;
+            case moderator -> false;
         };
         if (!allowed) {
             throw new AccessDeniedException("Order does not belong to the requested domain");

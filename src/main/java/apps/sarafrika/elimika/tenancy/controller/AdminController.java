@@ -167,7 +167,7 @@ public class AdminController {
             @PathVariable UUID uuid,
             @Parameter(description = "Domain name to remove",
                     example = "admin", required = true,
-                    schema = @Schema(allowableValues = {"admin", "organisation_user"}))
+                    schema = @Schema(allowableValues = {"admin", "organisation_user", "moderator"}))
             @PathVariable String domain,
             @Parameter(description = "Reason for removing admin privileges")
             @RequestParam(required = false) String reason) {
@@ -254,6 +254,15 @@ public class AdminController {
                         .toUriString()),
                 "Admin users retrieved successfully"
         ));
+    }
+
+    @Operation(operationId = "getModeratorUsers", summary = "Get course moderators",
+            description = "People appointed to review courses submitted for publishing. Platform admins only.")
+    @GetMapping("/users/moderators")
+    public ResponseEntity<ApiResponse<PagedDTO<UserDTO>>> getModeratorUsers(@PageableDefault(size = 20) Pageable pageable) {
+        return ResponseEntity.ok(ApiResponse.success(
+                PagedDTO.from(adminService.getModeratorUsers(pageable), ServletUriComponentsBuilder.fromCurrentRequestUri().build().toUriString()),
+                "Moderators retrieved successfully"));
     }
 
     @Operation(

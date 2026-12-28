@@ -144,8 +144,11 @@ public class AdminServiceImpl implements AdminService {
             throw new IllegalStateException("User already has " + request.domainName() + " domain assigned");
         }
 
-        // A platform admin assigning the domain is itself the approval.
-        domainApprovalService.grant(userUuid, apps.sarafrika.elimika.shared.utils.enums.UserDomain.admin);
+        // A platform admin assigning the domain is itself the approval. A moderator is granted as a
+        // moderator, never as an admin.
+        domainApprovalService.grant(userUuid, "moderator".equals(request.domainName())
+                ? apps.sarafrika.elimika.shared.utils.enums.UserDomain.moderator
+                : apps.sarafrika.elimika.shared.utils.enums.UserDomain.admin);
 
         log.info("Successfully assigned {} domain to user {} for reason: {}",
                 request.domainName(), userUuid, request.reason());
@@ -357,6 +360,16 @@ public class AdminServiceImpl implements AdminService {
                 .map(UserDomainMapping::getUserUuid)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
 
+        return pageUsers(userUuids, pageable);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<UserDTO> getModeratorUsers(Pageable pageable) {
+        UserDomain moderatorDomain = findDomainByNameOrThrow("moderator");
+        Set<UUID> userUuids = userDomainMappingRepository.findByUserDomainUuid(moderatorDomain.getUuid()).stream()
+                .map(UserDomainMapping::getUserUuid)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
         return pageUsers(userUuids, pageable);
     }
 
@@ -969,7 +982,7 @@ public class AdminServiceImpl implements AdminService {
     }
 
     private void validateAdminDomain(String domainName) {
-        if (!"admin".equals(domainName) && !"organisation_user".equals(domainName)) {
+        if (!"admin".equals(domainName) && !"organisation_user".equals(domainName) && !"moderator".equals(domainName)) {
             throw new IllegalArgumentException("Invalid admin domain: " + domainName);
         }
     }

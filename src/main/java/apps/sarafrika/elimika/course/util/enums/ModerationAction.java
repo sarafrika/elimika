@@ -7,7 +7,11 @@ import java.util.HashMap;
 import java.util.Map;
 
 public enum ModerationAction {
+    /** The creator sent the course for review; the reason is their note to the moderator. */
+    SUBMITTED("submitted"),
     APPROVED("approved"),
+    /** The moderator sent the course back to its creator with remarks; it returns to draft. */
+    CHANGES_REQUESTED("changes_requested"),
     REJECTED("rejected"),
     REVOKED("revoked");
 

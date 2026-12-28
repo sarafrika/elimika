@@ -84,6 +84,9 @@ public interface AdminService {
      */
     Page<UserDTO> getSystemAdminUsers(Pageable pageable);
 
+    /** People appointed to review courses submitted for publishing. */
+    Page<UserDTO> getModeratorUsers(Pageable pageable);
+
     /**
      * Get all organization admin users
      *
