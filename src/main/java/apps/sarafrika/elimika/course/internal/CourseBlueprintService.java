@@ -195,7 +195,7 @@ public class CourseBlueprintService {
         List<CourseCompetencyMatrixDTO.Lesson> lessons = lessonRepository.findByCourseUuidOrderByLessonNumberAsc(courseUuid).stream()
                 .map(l -> new CourseCompetencyMatrixDTO.Lesson(l.getUuid(), l.getLessonNumber(), l.getTitle())).toList();
         List<CourseCompetencyMatrixDTO.Task> taskRows = tasks.stream()
-                .map(t -> new CourseCompetencyMatrixDTO.Task(t.lineItemUuid(), t.code(), t.title(), t.lessonUuid(), t.finalAssessment())).toList();
+                .map(t -> new CourseCompetencyMatrixDTO.Task(t.lineItemUuid(), t.code(), t.title(), t.lessonUuid(), t.finalAssessment(), t.instrument())).toList();
         List<CourseCompetencyMatrixDTO.Competency> rows = new ArrayList<>();
         for (CourseAssessmentPreviewDTO.Competency competency : previewed.competencies()) {
             List<CourseCompetencyMatrixDTO.Cell> cells = new ArrayList<>();
@@ -205,7 +205,10 @@ public class CourseBlueprintService {
                 if (!feeding.isEmpty()) {
                     cells.add(new CourseCompetencyMatrixDTO.Cell(task.lineItemUuid(),
                             feeding.stream().map(row -> sources.name(row)).distinct().toList(),
-                            feeding.stream().anyMatch(row -> Boolean.TRUE.equals(row.getRequired()))));
+                            feeding.stream().anyMatch(row -> Boolean.TRUE.equals(row.getRequired())),
+                            feeding.stream().map(row -> new CourseCompetencyMatrixDTO.Evidence(sources.name(row),
+                                    row.getEvidenceWeight(), row.getMinimumPercentage(),
+                                    Boolean.TRUE.equals(row.getRequired()), Boolean.TRUE.equals(row.getCountsAsFinal()))).toList()));
                 }
             }
             rows.add(new CourseCompetencyMatrixDTO.Competency(competency.uuid(), competency.code(), competency.name(), competency.outcomeCodes(),

@@ -199,7 +199,14 @@ class CourseBlueprintIntegrationTest {
             assertThat(cell.lineItemUuid()).isEqualTo(play.lineItemUuid());
             assertThat(cell.sources()).containsExactly("Task score");
             assertThat(cell.required()).isTrue();
+            assertThat(cell.evidence()).singleElement().satisfies(row -> {
+                assertThat(row.source()).isEqualTo("Task score");
+                assertThat(row.evidenceWeight()).isEqualByComparingTo("2");
+                assertThat(row.minimumPercentage()).isEqualByComparingTo("65.00");
+                assertThat(row.required()).isTrue();
+            });
         });
+        assertThat(matrix.tasks().get(1).instrument()).isEqualTo("No rubric chosen");
         assertThat(pulseRow.outcomeCodes()).containsExactly("CLO-01");
         assertThat(matrix.competencies().stream().filter(c -> "CMP-02".equals(c.code())).findFirst().orElseThrow().cells()).isEmpty();
 

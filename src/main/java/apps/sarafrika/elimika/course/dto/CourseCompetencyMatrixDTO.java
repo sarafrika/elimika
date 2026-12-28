@@ -32,7 +32,9 @@ public record CourseCompetencyMatrixDTO(
             @JsonProperty("code") String code,
             @JsonProperty("title") String title,
             @JsonProperty("lesson_uuid") UUID lessonUuid,
-            @JsonProperty("final_assessment") boolean finalAssessment
+            @JsonProperty("final_assessment") boolean finalAssessment,
+            @Schema(description = "The instrument the task marks with, e.g. \"Pulse Control Rubric v2 · 3 criteria\"")
+            @JsonProperty("instrument") String instrument
     ) {
     }
 
@@ -60,7 +62,22 @@ public record CourseCompetencyMatrixDTO(
             @Schema(description = "Where the evidence is read: criterion names, a rubric, or the task score")
             @JsonProperty("sources") List<String> sources,
             @Schema(description = "At least one of the task's evidence rows is a required source")
-            @JsonProperty("required") boolean required
+            @JsonProperty("required") boolean required,
+            @Schema(description = "The task's evidence rows for the competency, one per source")
+            @JsonProperty("evidence") List<Evidence> evidence
+    ) {
+    }
+
+    @Schema(name = "CourseCompetencyMatrixEvidence")
+    public record Evidence(
+            @Schema(description = "Where the evidence is read: a criterion, a rubric, or the task score")
+            @JsonProperty("source") String source,
+            @Schema(description = "Relative weight among the competency's evidence; not a percentage")
+            @JsonProperty("evidence_weight") BigDecimal evidenceWeight,
+            @Schema(description = "The percentage this source must reach to qualify; null inherits the competency threshold")
+            @JsonProperty("minimum_percentage") BigDecimal minimumPercentage,
+            @JsonProperty("required") boolean required,
+            @JsonProperty("counts_as_final") boolean countsAsFinal
     ) {
     }
 }
