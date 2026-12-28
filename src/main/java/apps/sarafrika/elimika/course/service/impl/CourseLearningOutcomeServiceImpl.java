@@ -81,7 +81,7 @@ public class CourseLearningOutcomeServiceImpl implements CourseLearningOutcomeSe
                 .orElseThrow(() -> new ResourceNotFoundException("Course not found with UUID: " + courseUuid));
         UUID targetCourseUuid = courseDraftService.resolveEditableCourseUuid(courseUuid);
         validate(request);
-        boolean changed = apply(targetCourseUuid, request);
+        boolean changed = apply(targetCourseUuid, targetCourseUuid.equals(courseUuid) ? null : courseUuid, request);
         if (changed) {
             Course target = targetCourseUuid.equals(courseUuid) ? course : courseRepository.findByUuid(targetCourseUuid)
                     .orElseThrow(() -> new ResourceNotFoundException("Course not found with UUID: " + targetCourseUuid));
@@ -133,9 +133,12 @@ public class CourseLearningOutcomeServiceImpl implements CourseLearningOutcomeSe
      * and code); any other item is a new row with the next unused code, and rows no item names are
      * deleted. A competency without a uuid whose name the course already has reuses that row.
      *
+     * <p>A live course's edit lands on its draft, whose rows are copies under new uuids with the same
+     * codes. An item naming a row of the live course ({@code liveCourseUuid}) keeps the draft's copy.
+     *
      * @return whether anything changed
      */
-    private boolean apply(UUID courseUuid, CourseLearningOutcomesRequest request) {
+    private boolean apply(UUID courseUuid, UUID liveCourseUuid, CourseLearningOutcomesRequest request) {
         List<CourseLearningOutcome> currentOutcomes = outcomeRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(courseUuid);
         List<CourseLearningOutcomeCompetency> currentCompetencies =
                 competencyRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(courseUuid);
@@ -144,6 +147,16 @@ public class CourseLearningOutcomeServiceImpl implements CourseLearningOutcomeSe
         // Outcomes.
         Map<UUID, CourseLearningOutcome> outcomesByUuid = currentOutcomes.stream()
                 .collect(Collectors.toMap(CourseLearningOutcome::getUuid, Function.identity()));
+        if (liveCourseUuid != null) {
+            Map<String, CourseLearningOutcome> byCode = currentOutcomes.stream().filter(row -> row.getCode() != null)
+                    .collect(Collectors.toMap(CourseLearningOutcome::getCode, Function.identity(), (first, second) -> first));
+            outcomeRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(liveCourseUuid).forEach(live -> {
+                CourseLearningOutcome copy = live.getCode() == null ? null : byCode.get(live.getCode());
+                if (copy != null) {
+                    outcomesByUuid.putIfAbsent(live.getUuid(), copy);
+                }
+            });
+        }
         Codes outcomeCodes = new Codes(OUTCOME_CODE, currentOutcomes.stream().map(CourseLearningOutcome::getCode).toList());
         Set<UUID> keptOutcomes = new HashSet<>();
         List<CourseLearningOutcome> desiredOutcomes = new ArrayList<>(request.outcomes().size());
@@ -180,6 +193,16 @@ public class CourseLearningOutcomeServiceImpl implements CourseLearningOutcomeSe
         // Competencies.
         Map<UUID, CourseLearningOutcomeCompetency> byUuid = currentCompetencies.stream()
                 .collect(Collectors.toMap(CourseLearningOutcomeCompetency::getUuid, Function.identity()));
+        if (liveCourseUuid != null) {
+            Map<String, CourseLearningOutcomeCompetency> byCode = currentCompetencies.stream().filter(row -> row.getCode() != null)
+                    .collect(Collectors.toMap(CourseLearningOutcomeCompetency::getCode, Function.identity(), (first, second) -> first));
+            competencyRepository.findByCourseUuidOrderByDisplayOrderAscIdAsc(liveCourseUuid).forEach(live -> {
+                CourseLearningOutcomeCompetency copy = live.getCode() == null ? null : byCode.get(live.getCode());
+                if (copy != null) {
+                    byUuid.putIfAbsent(live.getUuid(), copy);
+                }
+            });
+        }
         Map<String, CourseLearningOutcomeCompetency> byName = currentCompetencies.stream()
                 .collect(Collectors.toMap(row -> key(row.getName()), Function.identity(), (first, second) -> first));
         Codes competencyCodes = new Codes(COMPETENCY_CODE,

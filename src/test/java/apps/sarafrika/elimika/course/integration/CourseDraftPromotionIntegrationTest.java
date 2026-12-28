@@ -422,6 +422,37 @@ class CourseDraftPromotionIntegrationTest {
     }
 
     @Test
+    @DisplayName("a component's pass mark, must-pass and work rules survive the draft and its approval")
+    void componentRulesFollowTheDraft() {
+        Course live = publishedApprovedCourse("Course");
+        CourseAssessment liveAssessment = addAssessment(live.getUuid(), "Final practical");
+        liveAssessment.setPassMarkPercentage(new java.math.BigDecimal("60.00"));
+        liveAssessment.setMustPass(true);
+        liveAssessment.setAllowReassessment(false);
+        liveAssessment.setMissingWork(apps.sarafrika.elimika.course.util.enums.MissingWorkRule.SCORE_ZERO);
+        liveAssessment.setCanBeExempted(false);
+        assessmentRepository.saveAndFlush(liveAssessment);
+
+        Course draft = draftService.openDraft(live.getUuid());
+        CourseAssessment draftAssessment = assessmentRepository.findByCourseUuidOrderByCreatedDateAsc(draft.getUuid()).get(0);
+        assertThat(draftAssessment.getPassMarkPercentage()).isEqualByComparingTo("60.00");
+        assertThat(draftAssessment.getMustPass()).isTrue();
+        assertThat(draftAssessment.getAllowReassessment()).isFalse();
+        assertThat(draftAssessment.getMissingWork()).isEqualTo(apps.sarafrika.elimika.course.util.enums.MissingWorkRule.SCORE_ZERO);
+        assertThat(draftAssessment.getCanBeExempted()).isFalse();
+        draftAssessment.setPassMarkPercentage(new java.math.BigDecimal("65.00"));
+        assessmentRepository.saveAndFlush(draftAssessment);
+
+        draftService.promote(live.getUuid(), null);
+
+        CourseAssessment promoted = assessmentRepository.findByCourseUuidOrderByCreatedDateAsc(live.getUuid()).get(0);
+        assertThat(promoted.getPassMarkPercentage()).isEqualByComparingTo("65.00");
+        assertThat(promoted.getMustPass()).isTrue();
+        assertThat(promoted.getAllowReassessment()).isFalse();
+        assertThat(promoted.getCanBeExempted()).isFalse();
+    }
+
+    @Test
     @DisplayName("an assessment removed by an edit is deactivated, not deleted")
     void removedAssessmentIsDeactivated() {
         Course live = publishedApprovedCourse("Course");

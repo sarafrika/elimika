@@ -2514,6 +2514,12 @@ public class CourseDraftServiceImpl implements CourseDraftService {
         to.setIsRequired(from.getIsRequired());
         to.setPerLesson(from.getPerLesson());
         to.setActive(from.getActive() == null ? Boolean.TRUE : from.getActive());
+        to.setPassMarkPercentage(from.getPassMarkPercentage());
+        to.setMustPass(from.getMustPass());
+        to.setAllowReassessment(from.getAllowReassessment());
+        to.setMissingWork(from.getMissingWork());
+        to.setOptionalWork(from.getOptionalWork());
+        to.setCanBeExempted(from.getCanBeExempted());
     }
 
     /** Links are translated through {@code contentIds} so a copy never reuses the other side's quiz or assignment. */
