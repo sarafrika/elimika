@@ -1,3 +1,17 @@
+# [2.216.0](https://github.com/sarafrika/elimika/compare/v2.215.0...v2.216.0) (2026-12-28)
+
+
+### Bug Fixes
+
+* **course:** a live course's draft keeps component rules and outcome codes ([775b07b](https://github.com/sarafrika/elimika/commit/775b07bf9506785a515a783e612659d8728ee33e))
+* **course:** a live course's draft reads the live course's assessment policy ([c199079](https://github.com/sarafrika/elimika/commit/c199079f897231036f8dd69d2cdc3f755aa3c970))
+
+
+### Features
+
+* **course:** assessment blueprint, competency matrix, CSV exports and edit changes for the owner ([4db9d7d](https://github.com/sarafrika/elimika/commit/4db9d7d33b0725d61ff5416e7366ae0586514009))
+* **course:** lesson plans, and draft counterparts for evaluation writes ([b3f5356](https://github.com/sarafrika/elimika/commit/b3f535680035079f179d437b23d9967399e28b18))
+
 # [2.215.0](https://github.com/sarafrika/elimika/compare/v2.214.0...v2.215.0) (2026-12-28)
 
 
